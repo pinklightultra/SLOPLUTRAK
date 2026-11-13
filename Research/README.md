@@ -9,7 +9,7 @@ This repository is a working research reference, not a claim that every observat
 - The update container, LZSS compression, installer validation, and custom recompression pipeline are documented.
 - A cosmetic firmware patch was accepted by real hardware, proving the decompress → patch → recompress → checksum → flash workflow.
 - The BPM+/BPM− path is traced to the Tempo row in a runtime-built parameter table.
-- Tap-tempo build 1 is implemented, offline-tested, and packaged in the original research notes; **it has not yet been flashed or hardware-tested**.
+- Tap-tempo build 1 is implemented, offline-tested, and packaged in the original research notes. It is confirmed to work on real hardware.
 - The highest-value next experiment is to verify that `set_param(mgr, 0x29, bpm)` changes the actual sequencer tempo on hardware.
 
 ## Where to start
