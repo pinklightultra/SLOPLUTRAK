@@ -1,0 +1,12 @@
+SEQTRAK TAP-TEMPO BUILDER
+
+1. Install Python 3.9+.
+2. Open a terminal in this folder.
+3. Windows:  py -3 setup_venv.py
+   macOS/Linux: python3 setup_venv.py
+4. Windows:  .venv\Scripts\python.exe build_tap_tempo.py "C:\path\to\8Z33OS_.PGM"
+   macOS/Linux: .venv/bin/python build_tap_tempo.py "/path/to/8Z33OS_.PGM"
+
+The output is created beside the stock file with _tap_tempo added to its name.
+The original is not modified. This program does not flash the instrument.
+See README.md for full instructions.

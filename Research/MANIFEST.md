@@ -1,0 +1,17 @@
+# Content mapping
+
+| Original source section | Destination |
+| --- | --- |
+| Preface and status banner | `README.md` |
+| §§1–3 | `docs/01-firmware-container.md` |
+| §§4–5 | `docs/02-program-image.md` |
+| §§6–7 | `docs/03-asset-tables.md` |
+| §8 and subsections | `docs/04-runtime-architecture.md` |
+| §9 and §11 | `docs/05-midi-sysex.md` |
+| §10 and subsections | `docs/06-flashing-pipeline.md` |
+| §11d and subsections | `docs/07-tempo-and-tap-tempo.md` |
+| §12 | `docs/08-open-questions.md` |
+| §13 | `docs/09-tooling.md` |
+| §§11b–11c | `docs/research-history.md` |
+
+The original section headings and technical text are retained within the destination files. This mapping is intended to make future updates easier without discarding the original investigation trail.
