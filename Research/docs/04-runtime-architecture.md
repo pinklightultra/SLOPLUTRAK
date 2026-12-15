@@ -124,4 +124,116 @@ Earlier members at `+0x3a0`/`+0x3bc`/`+0x580`/`+0x590`/`+0x650`/`+0x670` use dif
 **Other next actions for a fresh session:**
 
 1. Check a few neighboring entries in `FUN_2022e044` (e.g. `0x75`, `0x77`, or any `al` byte for a sub-parameter whose expected behavior is already known) to see if their registered constants are also in the `0x1034xxxx`/`0x1035xxxx` family — would confirm the whole table is uniformly pointer-valued.
-2. Separately, `rtg_if_message.cpp`, `bluetooth_midi_adapter.cpp`, and the large `de-21mode-b-tg/src/{uef,ndd,rtg}/*.cpp` build-path cluster were found in the strings list. The `de-21mode-b-tg` source tree (file names like `up_swp70_dsp_block.cpp` — "SWP" is a real Yamaha tone-generator chip naming convention, e.g. SWP30/51/70) **strongly suggests a separate tone-generator/DSP subsystem**, compiled from a different source tree than the main sequencer code, and plausibly running on a separate core — a plausible explanation for *why* a large, consistent, unmappable address family exists at all (it may be that core's own address space, not simple SRAM, though the practical conclusion — can't be read statically — is the same either way). Not confirmed; worth keeping in mind if revisiting the SRAM/TCM theory. Standard libstdc++ RTTI base-class name strings (`St10ctype_base`, `St8ios_base`, etc.) were also found, confirming genuine C++/libstdc++ use but are not application-specific and not a useful lead on their own.
+2. Separately, `rtg_if_message.cpp`, `bluetooth_midi_adapter.cpp`, and the large `de-21mode-b-tg/src/{uef,ndd,rtg}/*.cpp` build-path cluster were found in the strings list. The `de-21mode-b-tg` source tree (file names like `up_swp70_dsp_block.cpp` — "SWP" is a real Yamaha tone-generator chip naming convention, e.g. SWP30/51/70) belongs to the tone-generator/DSP subsystem documented in `12-dsp-swp70.md`. Standard libstdc++ RTTI base-class name strings (`St10ctype_base`, `St8ios_base`, etc.) were also found, confirming genuine C++/libstdc++ use.
+
+---
+
+## 8i. Task, module, and stream/port IPC architecture (session 5) [STATIC]
+
+The firmware is a C++/ARM mixed-mode system on eForce with three core layers: task owners, modules, and named
+endpoints/ports/streams.
+
+### Task and module layer
+
+- **Task owner base** `0x20088030` (low alias `0x27C30`, vtable `0x10353ED8`): owns module vector (`+0x20..+0x28`),
+  per-task EventHub/TaskContext at `+0x2C` (`0x20081438`, vtable `0x10353C30`), loop time `dt` at `+0x48`, task id at `+0x4C`,
+  notify hook `+0x50 = 0x200908CC`; registers into global task-id→owner tree `0x11343424`.
+- **Task creation wrapper** `0x20090844(A,B,C,D,E,entry)`: calls `0x2036D1A0` (task entry `0x27D78`, stack `B*4`), allocates
+  `0x54` bytes, constructs owner base with loop period `D`, appends factory `entry`, starts task (`0x2036CFBC`/`0x2036D054`).
+- **Shared task entry** `0x20088178` (low `0x27D78`) looks up owner by task id and calls owner loop `0x20087554`
+  (low `0x27554`): runs EventHub setup, invokes owner entry/factory vector once, then loops draining events and calling each
+  module's virtual `update()` until all return zero (real modules return 1 forever).
+- **Module base** `0x200877A4` (low `0x273A4`, vtable `0x10353EC0`): `+4` owner, `+8` copied owner period, registers into
+  owner module vector (`0x20087C08`); base `update()` `0x20087730` returns 0; caller `0x200877DC` invokes vtable slot 2.
+- **EventHub/TaskContext** `0x20081438` (vtable `0x10353C30`): endpoint registries at `+0x04` (all) and `+0x10` (named),
+  cross-task event ring at `+0x1C` (capacity `+0x20`, indexes `+0x24/+0x28`), event flags/state; global registries:
+  `0x11343410` (eventflag id), `0x11343414` (TaskContext vector), `0x11343424` (task-id→owner tree).
+- **Timers** are software timers ticked from Manager update `0x200A7DF0` via `0x200B8C20(mgr+0x20, mgr[2])`; task #8 is
+  created with period `D=10`, giving the 10 ms manager/UI tick.
+
+### The 13 task-creation calls and alternate boot branch
+
+Main setup `0x20090E50` contains 13 `0x20090844` calls (`0x200919B4..0x20091C28`), but they are **not all active simultaneously**:
+
+- Branch at `0x20091990` tests `[sp+0x34]` (derived from startup mode flags):
+  - zero → creates **tasks #1–#9** (`0x200919B4..0x20091ADC`);
+  - nonzero → jump `0x20091B94` creates **tasks #10–#13** (`0x20091BBC..0x20091C28`) then rejoins.
+- The alternate group #10–#13 matches a **product-test** module set (Task #13 hosts `Port_ProductTestServer`).
+
+| # | Entry ROM (RAM alias) | Module / key content | Role |
+| ---: | --- | --- | --- |
+| 1 | `0x2026A6EC` (`101DA2EC`) | Options/init (`--init-on-boot`, `--disable-apo`, `--enable-apo`, `--init-settings`, `--disable-mcs`, `--disable-tg`); endpoint **`Port_ContentsService`** | System/boot & options/contents helper |
+| 2 | `0x2018C078` (`100FBC78`) | CMS contents service `0x201A8A4C`; SysEx parser `0x201CA55C`; hub **`stream_cms_sink`**; client `stream_cms_source → stream_ioport_sink`; **`Port_ReceiveTgIrq`** | CMS / Contents Management Service |
+| 3 | `0x20131F3C` (`100A1B3C`) | Engine/router objects; hub **`stream_mms_sink`**; clients `stream_mms-cms_source → stream_cms_sink`, `stream_mms-ioport_source → stream_ioport_sink`; `Port_mmsContentsService`; ModelStation `Port_MmsCoreModelStation` | MMS / MIDI router + engine |
+| 4 | `0x201126B4` (`100822B4`) | HW init; `Port_IOPortMms → Port_Mms`; ModelStation `Port_IOPortCoreModelStation`; type-4 port → `stream_mms_sink`; `CallbackBridge` | IOPort / external MIDI & hardware IO |
+| 5 | `0x2011B81C` (`1008B41C`) | Hubs `Port_Ebs`, `Port_EbsAdScan`; ModelStation `Port_EbsCoreModelStation`; `Port_EbsMms → Port_Mms` | EBS hub (variant 0) |
+| 6 | `0x2013116C` (`100A0D6C`) | Hubs `Port_EbusReceive`, `Port_EbusReceiveAd`; clients `Port_EbsClient → Port_Ebs`, `Port_EbsAdScanClient → Port_EbsAdScan`, `Port_EbusReceiveClient → Port_EbusReceive`, `...ClientAd → ...ReceiveAd` | EBUS receive/client (variant 0) |
+| 7 | `0x20108DC8` (`100789C8`) | Audio station; options `--noncache-adr=`, `--noncache-size=`, `--audio-driver-pri=`, `--audio-middle-pri=`; audio driver `0x2010D63C`; ModelStation `Port_AsCoreModelStation`; `Port_AsMms → Port_Mms`; `Port_AudioStation` | Audio Station module |
+| 8 | `0x200A783C` (`1001743C`) | Manager/UI; `Port_MdsCoreModelStation`, `Port_MdsMms`, panel `mgr[7]`, TimerManager `mgr+0x20`, port `mgr+0x3C` type 1 → `stream_mms_sink`, BPM handler `mgr[0x23]` | Manager / UI controller |
+| 9 | `0x2027B4E0` (`101EB0E0`) | Endpoint **`Port_StatApplication`** `0x2027D714`; per-`Model_*` wrappers; update returns 1 | StatApplication service (semantics uncertain) |
+| 10 | `0x201126D8` (`100822D8`) | `mov r0,#0; bx lr`; owner with no module | Dummy/null entry |
+| 11 | `0x2011B844` (`1008B444`) | EBS hub variant 1 (extra type-1 subobjects) | Alternate task set |
+| 12 | `0x20131194` (`100A0D94`) | EBUS receive/client variant 1 | Alternate task set |
+| 13 | `0x20091EE0` (`10001AE0`) | Endpoint `Port_ProductTestServer`; clients `Port_PTMidiSerialClient`, `Port_PTUsbDeviceClient`, `Port_PTTgDeviceClient`; panel/beat-pad/midi-mode interaction | Product-Test server |
+
+**Correction to §8f / §11d-11b:** the objects built by `0x2011B910` / `0x2011C1B4` (and `0x20129348`/`0x20129628`) are part of
+the **EBS service module** (Task #5/#11) hosting `Port_Ebs`/`Port_EbsAdScan`/`Port_EbsCoreModelStation`, not track/part
+builders. `FUN_2011B81C`/`0x2011B844` are task entry wrappers.
+
+### NamedEndpoint / Port / Stream IPC
+
+- **NamedEndpoint base** `0x20080598` (vtable `0x10353C10`): `+4` TaskContext, `+8` target/peer endpoint, `+0x18` std::string
+  name, `+0x24` auxiliary; registers in owning TaskContext all-endpoint vector via `0x2008203C`.
+- **Port base** `0x20086C6C` (vtable `0x10353E78`): inherits the above; `+0x2C` **source/type byte** (observed 1 manager,
+  2/3 MMS router ports, 4 external MIDI IOPort, 5 CMS port, 0 default/internal); `+0x2E` u16 feature/event gate mask;
+  `+0x30` per-channel state table (allocated `0x820` = 16 channels × `0x82` on first bind by `0x20086CA0`);
+  `+0x34..+0x37` scratch bytes; `+0x38` optional message/scratch pointer.
+- Port vtable slots: 2 registration helper `0x2009B9DC`; 3 default target/service **name getter**; 4 MIDI message dispatcher
+  `0x200867C0` (jump table `0x200867D8`, status `0x80..0xFE`); 5–15 MIDI event virtual handlers; default handlers no-op.
+- **Activation/registry:** `0x200805EC` gets default name via slot 3 and appends to TaskContext named-endpoint vector
+  (`+0x10..+0x18`) via `0x20081F90`. Lookup `0x2008176C(name)` scans global TaskContext vector `0x11343414` and matches endpoint
+  names (`0x200816A8(ctx,name)`).
+- **Bind:** `0x20081038(port,target,local)` (wrapper `0x20086CA0`) resolves target or uses vtable slot 3 when target empty,
+  stores target at `+8`, local name at `+0x18` or auto-generates via `0x20080C14`, notifies target through `0x200827B0`.
+- **Send:** `0x200806DC(port,status,args...)` returns 2 if unbound, else calls broker `0x200827B0(ctx,source_port,target_port,
+  flags 5/7,status,args...)`.
+- **Broker `0x200827B0`:** same TaskContext → synchronous `0x20082A10` → `0x20080940(target_port,...)`;
+  different TaskContext → builds 5-word (`0x14`-byte) record and enqueues via `0x200817D8` (10-retry/yield
+  `0x200818C4`/`0x2008095C`) into target EventHub ring; target drains via `0x2008153C`/`0x20081524`.
+- **MIDI dispatch `0x200867C0`:** parses status byte, checks port feature mask `+0x2E`, calls virtual slots 5–15; emit helpers
+  use `0x200806DC` and default source from `port+0x2C` when source arg is 0 (matches source 1/2/3/4 in router docs).
+
+### Named topology / Model station fabric
+
+- **Model station fabric:** `Model` station ctor `0x2018C388` (vtable `0x1033E368`) connects to hub
+  `Port_CoreModelStation` (`[0x105FEA9C]`); station names: Manager `Port_MdsCoreModelStation`, MMS `Port_MmsCoreModelStation`,
+  AS `Port_AsCoreModelStation`, IOPort `Port_IOPortCoreModelStation`, EBS `Port_EbsCoreModelStation`; also
+  `Port_ErsCoreModelStation` exists (host unresolved).
+- **Model lazy accessors:**
+  | Accessor | Field | Model | Object ctor / size |
+  | --- | ---: | --- | --- |
+  | `0x2018C478` | `+0x30` | `Model_PerformanceParameter` | `0x2024C448`, `0x96C` |
+  | `0x2018C528` | `+0x34` | `Model_AwmParameter` | `0x20254B48`, `0xD0` |
+  | `0x2018C5EC` | `+0x38` | `Model_FmParameter` | `0x20255F38`, `0x15C` |
+  | `0x2018C6AC` | `+0x3C` | `Model_SystemParameter` | `0x20257BF0`, `0x318` |
+  | `0x2018C75C` | `+0x40` | `Model_AdditionalParameter` | `0x2025E678`, `0x454` |
+  Names `Model_ContentsService`, `Model_PanelParameter`, `Model_Mms` also exist.
+- **MMS sub-endpoint binder `0x201706BC`** binds to hub `Port_Mms` (`[0x105FDD8C]`) with local names:
+  Manager `Port_MdsMms`, IOPort `Port_IOPortMms`, AS `Port_AsMms`, EBS `Port_EbsMms` (host of `Port_Mms` unresolved).
+- **Stream names and hosts:**
+  - `stream_mms_sink` — Task #3 hub `0x20132370`; clients: Manager `mgr+0x3C` type 1 (`0x200AC600`), Task #4 type-4 port
+    (`0x2011486C`) and its internal creators.
+  - `stream_cms_sink` — Task #2 hub `0x2019ADBC`; Task #3 type-2 port binds as `stream_mms-cms_source` (`0x20132284`).
+  - `stream_ioport_sink` — target of Task #2 type-5 port (`stream_cms_source`, lazy bind `0x201987DC`) and Task #3 type-3 port
+    (`stream_mms-ioport_source`, lazy bind `0x201321B0`); host activation not found.
+  - Remaining names `stream_ebus-ioport_source`, `stream_ebus-cms_source`, `stream_ebus-testpgm_source`, `stream_mds_source`,
+    `stream_ioport_source`, `stream_testpgm_sink` exist in static string tables but binding sites not located.
+
+**Addendum to §11e:** Task #2 hosts `stream_cms_sink`; Task #3 hosts `stream_mms_sink`; Manager type-1 port and Task #4 type-4
+port both bind `stream_mms_sink`; CMS client is type 5 bound to `stream_ioport_sink` with local name `stream_cms_source`.
+Names `Port_ContentsService`, `Port_mmsContentsService`, `Port_CmsContentsService`, `Model_ContentsService`,
+`Port_ReceiveTgIrq` all trace to the contents/CMS subsystem.
+
+**Open gaps:** host/activation for `Port_Mms`, `Port_CoreModelStation`, `Port_ErsCoreModelStation`, `stream_ioport_sink`,
+`Port_UiAudioStation`, `Port_spiIrqRx`; full Task #4 internal port inventory; bindings for remaining `stream_ebus-*` etc.;
+variant 0 vs 1 distinction (extra subobjects, likely product-test group); semantics of `Port_StatApplication`/`Model_*` wrapper.

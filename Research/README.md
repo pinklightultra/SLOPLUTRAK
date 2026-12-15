@@ -25,6 +25,8 @@ This repository is a working research reference, not a claim that every observat
   `.Y3S/.Y3P/.Y3F` handling, and the native file-transfer SysEx framing/chunking protocol (`11-content-catalog-and-app.md` §3–5).
 - Full SysEx parameter dispatch trees/handler ABI and coverage are mapped in `05-midi-sysex.md` §11a; DSPX09/SWP70
   firmware/parameter loaders, register map, and effects/tone-generator module architecture are in `12-dsp-swp70.md`.
+- Installer/boot decompression, update modes, NOR/NDD storage paths, task/module IPC topology, and alternate task sets are
+  documented in `06-flashing-pipeline.md` §10e–10g and `04-runtime-architecture.md` §8i.
 
 ## Where to start
 

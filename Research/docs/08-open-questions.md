@@ -35,6 +35,13 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
 - **DSPX09/SWP70 architecture (`12-dsp-swp70.md`):** three Program sections identified (DSPX firmware + two parameter scenes),
   resource lookup/loaders `0x203552D0`/`0x20355288`/`0x203550C8`, SWP70 register/memory map and low-RAM accessors, effect-type
   tables/algorithm module ranges, filter labels, and tone-generator modules mapped.
+- **Installer/boot architecture (`01-firmware-container.md`, `06-flashing-pipeline.md` §10e–10g):** resolved inline
+  decompression (`FUN_10002A6C` LZSS, `FUN_100029E4` boundary scanner, `FUN_1005879A` = memcpy), task entry `0x10000FE8`,
+  type table correction (type-4 Wave `0x100647BC`), update modes/SysEx/text protocols, generic NOR-flash writer chain,
+  Wave NDD storage path, boot/reset memory map, and Program embedded section-table IDs.
+- **Task/module/IPC architecture (`04-runtime-architecture.md` §8i):** mapped TaskOwner/Module/EventHub layers, the
+  **alternate task sets #1–#9 vs #10–#13** at `0x20091990`, named port/stream bindings, model-station fabric and lazy
+  `Model_*` accessors, and corrected EBS-module identity for `0x2011B910`/`0x2011C1B4`.
 
 ### Highest-priority open questions
 
@@ -81,6 +88,15 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
     scene 4 vs 5 selection condition (`0x2012D61C` flag); map effect-type IDs → effect names/buses and runtime bus assignment;
     prove numeric Y3S `Filter Type` byte → filter label/index mapping; map 8 AWM2 elements to SWP70 channels/registers and
     sample-playback mixing pipeline. Requires SWP70/DSPX09 ISA info or hardware/dynamic register trace.
+14. **Installer/boot open questions (`06-flashing-pipeline.md` §10g):** off-by-4 discrepancy in protocol `FUN_10000C2C`
+    `'U'` length accounting; purpose of skip region `[0x22C00000,0x24000000)` when version comparator true; physical medium
+    behind NDD Wave storage; exact meaning of `0x8056A002`/`0x8056A008` bit 12; mapping reboot modes `0/4/7/8` to plugin
+    Loader/Updater/Normal labels; origin/init of retained mode byte `0x0003FE00`; Boot section structure (absent from stock);
+    NOR CFI geometry/vendor IDs.
+15. **Task/IPC open questions (`04-runtime-architecture.md` §8i):** locate hosts/activation for `Port_Mms`,
+    `Port_CoreModelStation`, `Port_ErsCoreModelStation`, `stream_ioport_sink`, `Port_UiAudioStation`, `Port_spiIrqRx`; complete
+    Task #4 internal port inventory; map remaining `stream_ebus-*`/`stream_mds_source`/`stream_ioport_source`/`stream_testpgm_sink`
+    bindings; distinguish variant 0 vs 1 task sets; clarify `Port_StatApplication` and per-`Model_*` wrapper semantics.
 
 ### Working rules for new agents
 
@@ -104,7 +120,7 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
 9. ~~Installer checksum/validation beyond the Boot-only helper~~ **Answered (§10): fully traced and confirmed on real hardware. Checksum is a little-endian uint32 at header `+0x40`, equal to the sum of all decompressed bytes mod 2³².**
 10. **Ghidra jump-table recovery is a known dead end** (§8f) — confirmed via external research to be a structural Ghidra limitation (JumpBasic path-meld algorithm), not a settings fix. Don't spend time looking for a Ghidra option to fix it.
 11. **[Tempo-set function: FOUND (§11d-8). Button handler for BPM±: FOUND. Still open: the synth-pad event hook and a time source — see §11d-11.]** *Original item:* find the tempo-set function and the button-event dispatcher, toward a tap-tempo patch. The flashing pipeline is now proven end-to-end (§10), so this is the actual goal going forward. BPM− is confirmed (§9) to produce clean one-step Tempo SysEx on real hardware, so a setter function exists and is reachable from the panel-button handler — find it, then find where button events are dispatched (a long-press or an otherwise-unused combo is the likely hook point for a tap gesture), then a tick/timer source for measuring inter-tap intervals.
-12. Not yet traced: `FUN_10002a6c` / `FUN_1005879a` in the installer (§10b) — one of these likely performs the inline LZSS decompression during the chunked-read loop. Understanding this matters for any future patch that isn't a same-length literal substitution (i.e. any patch that changes the compressed stream's structure, which real code patches almost certainly will).
+12. ~~Not yet traced: `FUN_10002a6c` / `FUN_1005879a` in the installer (§10b)~~ **Resolved session 5:** `FUN_10002A6C` is the inline LZSS decoder, `FUN_100029E4` the complete-flag-group boundary scanner, and `FUN_1005879A` a Thumb `memcpy`; see `06-flashing-pipeline.md` §10e.
 13. Identify the unidentified string at `0x2068df84` ("SEQTRAK\_" + padding, confirmed *not* the USB `iProduct` source per §10d) — possibly a Bluetooth device name.
 
 14. **TOP PRIORITY — tap tempo: BUILT, offline-verified, awaiting a hardware test (§11d-11e; specification in §11d-11a), gestures (A) `page` + any synth pad, (B) `bpm+` + any synth pad (both, for handedness).** Work plan and unknowns U1–U6 are in §11d-11. First reads: `0x200bc8e8`, `0x200b9150`; then the synth-pad listener wiring and a tick source.
