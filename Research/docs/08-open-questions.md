@@ -147,6 +147,7 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
 - Label static findings `[STATIC]` / `[STATIC-INFERRED]`; do not upgrade them to `[HW]` without a device test.
 - Do not commit firmware, catalog packages, samples, or downloaded copyrighted content to this repository.
 - Do not include catalog acquisition credentials/endpoints or downloader instructions in research notes.
+- Hands-on hardware validation checklist and logging template: `15-hardware-validation.md`.
 
 ---
 

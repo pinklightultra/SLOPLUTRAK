@@ -54,6 +54,7 @@ This repository is a working research reference, not a claim that every observat
 | [12 — DSPX09, SWP70, and audio/effects](docs/12-dsp-swp70.md) | DSPX sections/loaders, SWP70 registers, effects architecture, tone-generator modules |
 | [13 — UI/HMI architecture](docs/13-ui-hmi.md) | Panel controls, LED/widget tree, listeners, gates, UI state/screens, control-to-parameter map |
 | [14 — Voice/sample engine](docs/14-voice-sample-engine.md) | High/low voice structs, zone/descriptor parsing, cache/storage, pitch/commit/driver boundary |
+| [15 — Hardware validation test plan](docs/15-hardware-validation.md) | Comprehensive hands-on test list for sound import, format fields, MIDI/SysEx, UI, audio, projects |
 | [Research history](docs/research-history.md) | Superseded hypotheses and session findings retained for provenance |
 
 ## Confidence and provenance

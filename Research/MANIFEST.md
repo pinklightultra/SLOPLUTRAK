@@ -17,5 +17,6 @@
 | Session 5 DSP/SWP70 architecture | `docs/12-dsp-swp70.md` (cross-refs `02-program-image.md`) |
 | Session 5 UI/HMI architecture | `docs/13-ui-hmi.md` (corrects `04-runtime-architecture.md` §8a–8d) |
 | Session 5 voice/sample engine | `docs/14-voice-sample-engine.md` |
+| Session 5 hardware validation plan | `docs/15-hardware-validation.md` |
 
 The original section headings and technical text are retained within the destination files. This mapping is intended to make future updates easier without discarding the original investigation trail.
