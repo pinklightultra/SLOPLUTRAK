@@ -13,4 +13,5 @@
 - [Content package corpus and app observations](11-content-catalog-and-app.md)
 - [DSPX09, SWP70, and audio/effects architecture](12-dsp-swp70.md)
 - [UI/HMI architecture](13-ui-hmi.md)
+- [Voice, sample-playback, and audio-engine integration](14-voice-sample-engine.md)
 - [Research history and superseded hypotheses](research-history.md)

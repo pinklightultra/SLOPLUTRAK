@@ -51,6 +51,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
   C++ demangler output routines, not UI/LED. Real panel input-control tree, 63-control category map (0–25), parallel
   LED/encoder/slider widget tree, listener-list dispatch, style/state descriptors, gates, UI state/screen machine, and
   control→parameter-row mappings mapped.
+- **Voice/sample engine (`14-voice-sample-engine.md`):** mapped high `sytg` player → low VTG/SWP70 control call graph,
+  0x8C zone + 0x3C descriptor structs, high 0x150 voice entries (`ctx+0x8C`, 128 entries) and low 0x25C VTG voices
+  (`0x11A8C508`), voice pool/stealing, sample-cache manager `ctx+0xA890`, pitch/rate calculation, and corrected commit/driver
+  boundary (`low_voice+0xD0` is descriptor pointer passed to `[driver+0x218]`; `+0xD4/+0xD8` are pitch fields).
+  Corrected factory key formula to `record+0x34 + aligned/page` (not `+(E−aligned)>>11`).
 
 ### Highest-priority open questions
 
@@ -120,6 +125,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
     categories 26–32 encoder/slider/parameter wiring; exhaustively decode `0x200B5058` ~210-ID transition table and
     per-screen `0x200AFD98`/`0x200B08E4` switches; verify alternate BPM/ALL/Page+Project branches and leaf control
     value-buffer initialization/binding.
+18. **Voice/sample engine open questions (`14-voice-sample-engine.md`):** identify concrete driver object/table behind low
+    voice `+0x254` and exact `[driver+0x214]`/`[driver+0x218]` semantics; decode low voice `+0xA8`/`+0xDA` and full mode-byte
+    enumeration; confirm stereo/two-descriptor channel-1 path and zone-array routing; byte-exact cache-manager layout and runtime
+    `manager[0]`/`manager[4]` values; tie low VTG update loop to a specific RTOS task/IRQ; decode DSPX09 upload transport
+    callbacks behind `0x203550BC/C0/C4/C8`.
 
 ### Working rules for new agents
 

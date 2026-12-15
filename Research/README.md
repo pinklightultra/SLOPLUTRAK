@@ -30,6 +30,8 @@ This repository is a working research reference, not a claim that every observat
 - Device-side CMS receive/metadata/sample-frame handlers and waveform-record generation are mapped in
   `11-content-catalog-and-app.md` §6; real panel/control/LED/UI-state architecture is in `13-ui-hmi.md` (replacing the
   earlier demangler-misidentified UI sections).
+- High/low voice structures, zone/descriptor parsing, sample-cache/voice-pool/stealing paths, pitch calculation, and the
+  corrected driver/commit boundary are documented in `14-voice-sample-engine.md`.
 
 ## Where to start
 
@@ -48,6 +50,7 @@ This repository is a working research reference, not a claim that every observat
 | [11 — Content package corpus and app observations](docs/11-content-catalog-and-app.md) | Package counts/types, file-set variations, corpus waveform anomalies |
 | [12 — DSPX09, SWP70, and audio/effects](docs/12-dsp-swp70.md) | DSPX sections/loaders, SWP70 registers, effects architecture, tone-generator modules |
 | [13 — UI/HMI architecture](docs/13-ui-hmi.md) | Panel controls, LED/widget tree, listeners, gates, UI state/screens, control-to-parameter map |
+| [14 — Voice/sample engine](docs/14-voice-sample-engine.md) | High/low voice structs, zone/descriptor parsing, cache/storage, pitch/commit/driver boundary |
 | [Research history](docs/research-history.md) | Superseded hypotheses and session findings retained for provenance |
 
 ## Confidence and provenance

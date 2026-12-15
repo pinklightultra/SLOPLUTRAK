@@ -41,9 +41,11 @@
   - `+0x34` u32 factory page-oriented lookup key, adjusted by parser arithmetic (used when `+0x13 == 0`) [STATIC]
   - `+0x38` / `+0x3C` are `FFFFFFFF` in factory records; `+0x3C` is not read by the standard parser [STATIC]
 - **Factory lookup key transformation [STATIC]:** parser `0x202DCB74` builds a `0x3C`-byte descriptor. For factory records
-  (`+0x13 == 0`, `+0x0D == 2`), with `S = u32@+0x28`, `E = u32@+0x30`, `aligned = S & ~0x7FF`:
-  - `desc+0x0C` lookup key = `u32@+0x34 + ((E − aligned) >> 11)`
-  - `desc+0x10` = `S & 0x7FF`; `desc+0x14` = `u32@+0x2C − (aligned >> 4)`; `desc+0x18` = `(E − aligned) >> 4`
+  (`+0x13 == 0`, `+0x0D == 2`), with `S = u32@+0x28`, `E = u32@+0x30`, `page = cache_manager[0]` (expected `0x800` samples),
+  `rem = S % page`, `aligned = S − rem`:
+  - `desc+0x0C` lookup key = `u32@+0x34 + aligned/page` (**correction:** earlier `((E−aligned)>>11)` was wrong)
+  - `desc+0x10` = `rem`; `desc+0x14` = `u32@+0x2C − (aligned >> 4)`; `desc+0x18` = `(E − aligned) >> 4`;
+    `desc+0x2C` = `(E − aligned) & 0xF`
   - source selector `desc+0x08` = `1` for factory, `2` for user when `+0x0D == 2`, else `0`.
   For normal records `S = 0`, so the key reduces to `+0x34`.
 - **Runtime cache/storage path [STATIC]:** `0x20079C68` calls `0x2028F938(manager, voice, channel, source, key, offset)`. The cache

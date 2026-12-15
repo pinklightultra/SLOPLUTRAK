@@ -159,29 +159,35 @@ Both carry the same key and velocity ranges and `+0x0B = 02`.
 
 ### Playback path and loop/end semantics [STATIC]
 
-The Program-image wave parser is `0x202DCDD8` → `0x202DCB74`, with later voice setup in `0x20079904` and commit in `0x200681C8`.
-Those routines show:
+The Program-image wave parser is `0x202DCDD8` → `0x202DCB74` (producing a 0x8C-byte zone with two 0x3C-byte descriptors at
+zone `+0x14`/`+0x50`), with voice setup in `0x20079904` (modes 5/6) or `0x20079780` (mode 4) and commit in `0x200681C8`.
+The complete engine call graph and high/low voice structures are in `14-voice-sample-engine.md`. Key points:
 
-- **Loop start** comes from `record+0x2C` (`descriptor+0x14` → `voice+0xD0`, passed to driver callback `[driver+0x218]`).
-- **Playback/loop end** comes from `record+0x30`, split into `>> 4` and `& 0xF` (`descriptor+0x18` / `+0x2C` → `voice+0xD4` / `+0xD9`,
-  passed to driver callback `[driver+0x214]`).
+- **Loop start** comes from `record+0x2C` → descriptor `+0x14` → high-voice wave descriptor block (`high_voice+0xC8` for
+  channel 0 / `+0xE0` for channel 1) at `wave_desc+0x08` (`+0xD0`/`+0xE8`).
+- **Playback/loop end** comes from `record+0x30`, split into `>> 4` and `& 0xF` → descriptor `+0x18`/`+0x2C` →
+  high-voice wave descriptor `wave_desc+0x0C` (`end>>4`, `+0xD4`/`+0xEC`) and `wave_desc+0x11` (`end&0xF`, `+0xD9`/`+0xF1`).
 - **`record+0x3C` is never loaded or tested** by the parser or standard voice setup.
 - Therefore **shortening `+0x30` should shorten playback/loop end; changing only `+0x3C` should have no playback effect**
   **[STATIC-INFERRED]**. Audible confirmation is still pending.
+- **Correction to earlier wording:** low VTG voice `+0xD0` is a **pointer to the high-voice wave descriptor block**, passed to
+  driver callback `[driver+0x218](driver, mode, descriptor_ptr)`; `low_voice+0xD4/+0xD8` passed to `[driver+0x214]` are the
+  computed pitch/phase fields from `0x20077F44`, not the raw loop end. Loop start/end live inside the pointed-to descriptor.
 - For **user records** (`+0x13 == 1`), `record+0x38` is truncated to 16 bits and passed through `0x202DCB2C` → `0x2027F890`
   into a runtime content/storage lookup; `+0x34` is ignored. It is therefore a **content/sample handle, not a PCM checksum**.
-- For **factory records** (`+0x13 == 0`), the parser builds a `0x3C`-byte descriptor. With `S = u32@+0x28`, `E = u32@+0x30`,
-  `aligned = S & ~0x7FF` (and `+0x0D == 2`):
-  - `desc+0x0C` lookup key = `u32@+0x34 + ((E − aligned) >> 11)`;
-  - `desc+0x10 = S & 0x7FF`, `desc+0x14 = u32@+0x2C − (aligned >> 4)`, `desc+0x18 = (E − aligned) >> 4`;
+- For **factory records** (`+0x13 == 0`), the parser builds the descriptor with `S = u32@+0x28`, `E = u32@+0x30`,
+  `page = cache_manager[0]` (expected `0x800` samples), `rem = S % page`, `aligned = S − rem`:
+  - `desc+0x0C` lookup key = `u32@+0x34 + aligned/page` (**correction:** not `+(E−aligned)>>11`);
+  - `desc+0x10 = rem`, `desc+0x14 = u32@+0x2C − (aligned >> 4)`, `desc+0x18 = (E − aligned) >> 4`,
+    `desc+0x2C = (E − aligned) & 0xF`;
   - source selector `desc+0x08 = 1` for factory, `2` for user with `+0x0D == 2`, otherwise `0`.
   For normal records `S = 0`, so the key reduces to `+0x34`. `0x20079C68` passes `(source, key, offset)` to sample-cache manager
   `0x2028F938`; its cache at `0x113D0268` (context `0x113C59D8 + 0xA890`) calls `0x2027EA58` on a miss, which reaches
-  `0x2027E9D8` → `0x202957A4` → base-device vtable `0x2029D288` (registers `0x78..0x7B` via unresolved low thunks). The storage
-  stack looks NDD/block-device-like; no static mapping from `+0x34` to a physical device offset exists, and PCM is not present in
-  the Program image (section 9).
+  `0x2027E9D8` → `0x202957A4` → lower-device method `0x2029D288`. Low thunks resolve to SWP70/controller register accessors;
+  no static mapping from `+0x34` to a physical device offset exists, and PCM is not present in the Program image (section 9).
 - Recognised sample rates in the static table at ROM `0x2060F98C`: `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000,
-  6000, 32000, 16000, 8000, 4000`.
+  6000, 32000, 16000, 8000, 4000`. Each entry carries coarse/fine pitch-offset bytes centered at `0x40`; unmatched rates use a
+  soft-float fallback.
 
 ### Catalog-corpus note [FILES]
 
