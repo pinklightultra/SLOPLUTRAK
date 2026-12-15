@@ -9,6 +9,8 @@ not an official spec. Everything is little-endian. Offsets are hexadecimal unles
 | --- | --- |
 | **[HW]** | Confirmed on a real SEQTRAK by importing a patch and listening. |
 | **[FILES]** | Seen consistently in several device-made files, not tested by changing it. |
+| **[STATIC]** | Directly read from the SEQTRAK 2.00.2 Program image as ARM code/data; not tested on hardware. |
+| **[STATIC-INFERRED]** | Follows from the static code but not independently verified on hardware. |
 | **[INFERRED]** | Follows from the above or from the Yamaha docs, but not tested. |
 | **[UNKNOWN]** | Present in the data; meaning not understood. |
 
@@ -55,8 +57,7 @@ Change `+0x0F` to `00` and `+0x2C` to `62 05 00 00`. Nothing else is touched. Th
 ### Rules and gotchas
 
 * **Loop start has 16-sample granularity [HW].** Any start that is not a multiple of 16 has to be floored (or rounded) first.
-* **Loop end is not stored [UNKNOWN].** The only variant that worked looped from the start point to the end of the data.
-  Whether `+0x30` (or `+0x3C`) acts as a loop end if shortened is untested (see section 10).
+* **Loop end is stored in `+0x30` [STATIC-INFERRED].** The Program-image parser and voice-setup code derive the playback/loop end from `+0x30` and never read `+0x3C` (section 4 and section 10). Shortening `+0x30` should end the loop earlier; changing only `+0x3C` should have no playback effect. The device test has not yet been reported.
 * **The audio file is raw PCM, not a WAV [HW].** A WAV `smpl` chunk is ignored. A third-party patch (`flight_edit01`) stored whole
   `.wav` files (header included) as the sample data. The device played the 112-byte header as audio and never saw its
   `smpl` loop. Strip the header before packaging.
@@ -119,33 +120,67 @@ record (i.e. file offset `4 + 64k + offset`).
 
 | Offset | Size | Field | Value in user records | Tag |
 | --- | --- | --- | --- | --- |
-| `+0x00` | u8 | key range low | `00` | [FILES] |
-| `+0x01` | u8 | key range high | `7F` | [FILES] |
-| `+0x02` | u8 | velocity range low | `01` | [FILES] |
-| `+0x03` | u8 | velocity range high | `7F` | [FILES] |
-| `+0x04`–`+0x07` | 4 B | unknown | `FF 40 00 00` | [UNKNOWN] |
+| `+0x00` | u8 | key range low | `00` | [FILES] / used by parser [STATIC] |
+| `+0x01` | u8 | key range high | `7F` | [FILES] / used by parser [STATIC] |
+| `+0x02` | u8 | velocity range low | `01` | [FILES] / used by parser [STATIC] |
+| `+0x03` | u8 | velocity range high | `7F` | [FILES] / used by parser [STATIC] |
+| `+0x04` | u8 | read and bit-inverted into zone field; semantics unresolved | `FF` | [STATIC] / [UNKNOWN] |
+| `+0x05` | u8 | split into bit 7 and 7-bit field; semantics unresolved | `40` / `00` | [STATIC] / [UNKNOWN] |
+| `+0x06` | u8 | not read by the standard parser | | [STATIC] |
+| `+0x07` | u8 | stored as a boolean (`!= 0`) | | [STATIC] |
 | `+0x08` | u8 | root key (MIDI note) | `3C` (60) | [FILES] factory single-cycle waves: pitch matches this byte |
-| `+0x09`, `+0x0A` | 2×u8 | unknown (`40`,`40` = centre values) | `40 40` | [UNKNOWN] |
-| `+0x0B` | u8 | channels: 1 = mono, 2 = stereo | `01` / `02` | [FILES] (differs between mono and stereo patches) |
-| `+0x0C` | u8 | unknown | `00` | [UNKNOWN] |
-| `+0x0D`, `+0x0E` | 2×u8 | unknown | `02 05` | [UNKNOWN] |
-| `+0x0F` | u8 | **loop switch** (1 = one-shot, 0 = loop) | `01` | **[HW]** |
-| `+0x10`–`+0x13` | 4 B | unknown | `00 00 00 01` | [UNKNOWN] |
-| `+0x14`–`+0x1F` | 12 B | zero | | [FILES] |
-| `+0x20`–`+0x23` | 4 B | unknown | `00 00 FF FF` | [UNKNOWN] |
-| `+0x24` | u32 | sample rate in Hz | `44100` | [HW] 44.1 kHz; other rates untested on device |
-| `+0x28` | u32 | zero | `0` | [FILES] |
-| `+0x2C` | u32 | **loop start, in 16-sample blocks** | `0` | **[HW]** |
-| `+0x30` | u32 | index of last sample (`n − 1`) | | [FILES] |
-| `+0x34` | u32 | unknown; 0 in device-made user records | `0` | [UNKNOWN] |
-| `+0x38` | u32 | device-written value, differs per channel | | [UNKNOWN] (section 11) |
-| `+0x3C` | u32 | sample count `n` | | [FILES] |
+| `+0x09` | u8 | tuning offset relative to `0x40`; combined into root-note calculation | `40` | [STATIC] / [FILES] |
+| `+0x0A` | u8 | fine/tuning value; stored as `value << 1` | `40` | [STATIC] |
+| `+0x0B` | u8 | channels: 1 = mono, 2 = stereo | `01` / `02` | [FILES] (differs between mono and stereo patches) [STATIC] |
+| `+0x0C` | u8 | passed to descriptor/voice and driver callback as a stack argument; meaning unresolved | `00` | [STATIC] / [UNKNOWN] |
+| `+0x0D` | u8 | format/mode selector; value `2` selects the sample-manager/loop path | `02` | [STATIC] |
+| `+0x0E` | u8 | format/loop-mode selector; normal user/factory records use `05`; values `2..6` select parser branches | `05` | [STATIC] |
+| `+0x0F` | u8 | **loop switch** (1 = one-shot, 0 = loop) | `01` | **[HW]** / [STATIC] |
+| `+0x10` | u8 | descriptor/zone/voice field; semantics unresolved | `00` | [STATIC] / [UNKNOWN] |
+| `+0x11` | u8 | only read in the alternate `+0x0E == 4` branch | `00` | [STATIC] |
+| `+0x12` | u8 | descriptor/zone/voice field; low byte of value passed to driver callback | `00` | [STATIC] / [UNKNOWN] |
+| `+0x13` | u8 | **data-source selector:** `0` = factory, `1` = user | `01` | [STATIC] |
+| `+0x14` (u16) | 2 B | descriptor/zone/voice field in standard `+0x0E == 5/6` records; semantics unresolved | `00 00` | [STATIC] / [UNKNOWN] |
+| `+0x16`–`+0x21` | 6×u16 | only read in alternate `+0x0E == 4` branch | `00 00 FF FF` | [STATIC] / [UNKNOWN] |
+| `+0x22`–`+0x23` | 2 B | never read in the standard path | | [STATIC] |
+| `+0x24` | u32 | sample rate in Hz | `44100` | [HW] 44.1 kHz; other rates untested on device; rate table [STATIC] |
+| `+0x28` | u32 | sample start offset: low nibble → descriptor, upper bits `>> 4` added to sample base | `0` | [STATIC] / [FILES] |
+| `+0x2C` | u32 | **loop start, in 16-sample blocks** | `0` | **[HW]** / [STATIC] |
+| `+0x30` | u32 | **playback/loop end index** (split into `>> 4` and `& 0xF`); effectively last sample `n − 1` | | [FILES] / [STATIC] |
+| `+0x34` | u32 | **factory sample offset/key**, used only when `+0x13 == 0` | `0` in user records | [STATIC] |
+| `+0x38` | u32 | **user sample/content lookup handle** (only low 16 bits used via `uxth`), used only when `+0x13 == 1` | differs per channel | [STATIC] (section 11) |
+| `+0x3C` | u32 | sample-count metadata; **not read** by the Program-image parser/voice setup | | [FILES] / [STATIC] |
 
 **Stereo [FILES]:** two records, identical except `+0x38`. Left channel is keybank 0 (`sample0.bin`) and right is keybank 1.
 Both carry the same key and velocity ranges and `+0x0B = 02`.
 
 **Relation of `+0x30` / `+0x3C` to the file [FILES]:** in a patch that stored a whole `.wav` file as its sample, `+0x30` was
 `file size ÷ 2 − 1`, so the fields come from the byte length of the sample file, not from the audio's own length.
+
+### Playback path and loop/end semantics [STATIC]
+
+The Program-image wave parser is `0x202DCDD8` → `0x202DCB74`, with later voice setup in `0x20079904` and commit in `0x200681C8`.
+Those routines show:
+
+- **Loop start** comes from `record+0x2C` (`descriptor+0x14` → `voice+0xD0`, passed to driver callback `[driver+0x218]`).
+- **Playback/loop end** comes from `record+0x30`, split into `>> 4` and `& 0xF` (`descriptor+0x18` / `+0x2C` → `voice+0xD4` / `+0xD9`,
+  passed to driver callback `[driver+0x214]`).
+- **`record+0x3C` is never loaded or tested** by the parser or standard voice setup.
+- Therefore **shortening `+0x30` should shorten playback/loop end; changing only `+0x3C` should have no playback effect**
+  **[STATIC-INFERRED]**. Audible confirmation is still pending.
+- For **user records** (`+0x13 == 1`), `record+0x38` is truncated to 16 bits and passed through `0x202DCB2C` → `0x2027F890`
+  into a runtime content/storage lookup; `+0x34` is ignored. It is therefore a **content/sample handle, not a PCM checksum**.
+- For **factory records** (`+0x13 == 0`), `record+0x34` is the opaque sample key passed into the runtime sample-cache manager
+  (`0x2028F938` / `0x2027EA58`); PCM is not present in the Program image (section 9).
+- Recognised sample rates in the static table at ROM `0x2060F98C`: `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000,
+  6000, 32000, 16000, 8000, 4000`.
+
+### Catalog-corpus note [FILES]
+
+In the 6,383 catalog sound packages of the local research corpus that contain sample data, every `waveform0.bin` had two records, both
+`channels=2`, `rate=44100`, `loop_switch=1`, and `loop_start=0`. Also, **6,254 of the 6,383 packages stored `+0x30 = 26463`
+and `+0x3C = 26464` even when the actual `sample*.bin` length was different**; their XML `<DataSize>` and file bytes carry the
+real length. Do not use `+0x3C` in catalog packages to derive sample length. See `11-content-catalog-and-app.md`.
 
 ---
 
@@ -174,22 +209,26 @@ Both carry the same key and velocity ranges and `+0x0B = 02`.
 | --- | --- | --- |
 | `+0x00`–`+0x07` | `00 00 00 00 00 00 01 51` in every file seen | [UNKNOWN] |
 | `+0x08`–`+0x27` | **Name**: four 8-byte groups, each `00` followed by 7 ASCII characters, zero-padded | [FILES] 22 characters seen working |
-| `+0x28`–`+0x1E7` | Common/part parameters (effects, controllers, etc.) | [UNKNOWN] not decoded |
-| `+0x1E8` … | **Element blocks**, 141 bytes each, 7 used | see below |
-| `+0x5C4`–`+0x650` | 8th element block, `FF`-filled in every file seen | [FILES] |
+| `+0x28`–`+0x15B` | Common/part parameters (effects, controllers, etc.) | [UNKNOWN] not decoded |
+| `+0x15C`–`+0x5D3` | **Eight element blocks**, 143 bytes (`0x8F`) each, starting at `0x15C` | [STATIC] see below |
+| `+0x5D4`–`+0x6FF` | Tail / unused bytes; observed mostly `00`/`FF` depending on the preset | [FILES] |
 
 Name example: `gamelan midhigh_edit01` is stored as `00 "gamelan"  00 " midhig"  00 "h_edit0"  00 "1"`.
 
 ### Element blocks
 
-A Sound has up to 8 elements (Yamaha docs); `sound.bin` stores **7**. Element *k* (k = 0…6) starts at
-`0x1E9 + 141 × k` and its bytes follow the SysEx `41 ep xx` address order for most fields: that is the layout in the
-seqtrak-docs parameter table (Note Limit Low/High, Velocity Limit Low/High, Pan, the amp-envelope times and levels, and so on).
-Checked by pattern, not exhaustively: `40 00 40 40 00 00 7F 01 7F` appears at block offsets `+0x0B…+0x13`
-(pan, random pan, alternate pan, scaling pan, XA control, note limit 0–127, velocity limit 1–127) in all seven blocks of
-every file, and `04 40 40 18` at `+0x3D…+0x40` (consistent with the envelope velocity-segment and key-follow entries).
+**Correction from static analysis of all 2,032 firmware presets and the app `sound.bin` [STATIC]:** the element geometry is
+**eight blocks of 143 bytes (`0x8F`)**, not seven blocks of 141 bytes. Element *k* (`k = 0..7`) starts at:
 
-**The wave field [FILES]:** a **u16 at `0x1E8 + 141 × k`**, i.e. the last byte before the block plus the block's first byte.
+```
+block_base(k) = 0x15C + 0x8F * k
+```
+
+The block bytes follow the SysEx `41 ep xx` address order for most fields, with 2-byte level fields compressed to one byte
+and some reserved fields omitted/reordered. The earlier pattern observations (`40 00 40 40 00 00 7F 01 7F` at `+0x0B..+0x13`
+and the envelope-velocity/key-follow sequence) still hold, but at the 143-byte stride.
+
+**The wave field [FILES] / [STATIC]:** a **u16 at `block_base(k) + 0x8C`**, i.e. `0x1E8 + 0x8F * k`.
 
 | Value | Meaning |
 | --- | --- |
@@ -205,12 +244,78 @@ every file, and `04 40 40 18` at `+0x3D…+0x40` (consistent with the envelope v
 * Factory and user references are **indistinguishable by bytes** (no flag in the block). The importer resolves them by
   context (section 8).
 
-### Envelope
+### Envelope [STATIC]
 
-The amplitude envelope is part of each element block (attack/decay/release times and levels). The device UI exposes
-only **attack and decay** for editing; sustain and release cannot be changed from the device. The simplest way to get a
-sustaining patch is to start from a template Sound whose envelope sustains. The exact byte offsets of the envelope
-fields inside the block have not been mapped.
+The amplitude, pitch, and filter envelopes are stored inside each element block. Offsets below are relative to `block_base(k)`;
+for element 0 add `0x15C`.
+
+**AEG (amp envelope):**
+
+| Block offset | Absolute (element 0) | SysEx source | Field |
+| --- | --- | --- | --- |
+| `+0x21` | `0x17D` | `41 ep 33` | AEG Attack Time |
+| `+0x22` | `0x17E` | `41 ep 34` | AEG Decay 1 Time |
+| `+0x23` | `0x17F` | `41 ep 35` | AEG Decay 2 Time |
+| `+0x24` | `0x180` | `41 ep 36` | Half Damper Time |
+| `+0x25` | `0x181` | `41 ep 37` | AEG Release Time |
+| `+0x26` | `0x182` | `41 ep 38` | AEG Init Level |
+| `+0x27` | `0x183` | `41 ep 39` | AEG Attack Level |
+| `+0x28` | `0x184` | `41 ep 3A` | AEG Decay 1 Level |
+| `+0x29` | `0x185` | `41 ep 3B` | AEG Decay 2 Level |
+| `+0x2A` | `0x186` | `41 ep 3D` | AEG Time Velocity Segment |
+| `+0x2B` | `0x187` | `41 ep 3E` | AEG Time Velocity Sensitivity |
+| `+0x2C` | `0x188` | `41 ep 3F` | AEG Time Key Follow Sensitivity |
+| `+0x2D` | `0x189` | `41 ep 40` | AEG Time Key Follow Center Note |
+| `+0x2E` | `0x18A` | `41 ep 4E` | AEG Time Key Follow Sensitivity Release Adjustment |
+
+**PEG (pitch envelope):**
+
+| Block offset | SysEx source | Field |
+| --- | --- | --- |
+| `+0x3F` | `41 ep 57` | PEG Hold Time |
+| `+0x40` | `41 ep 58` | PEG Attack Time |
+| `+0x41` | `41 ep 59` | PEG Decay 1 Time |
+| `+0x42` | `41 ep 5A` | PEG Decay 2 Time |
+| `+0x43` | `41 ep 5B` | PEG Release Time |
+| `+0x44` | `41 ep 5C/5D` | PEG Hold Level (compressed to 1 byte) |
+| `+0x45` | `41 ep 5E/5F` | PEG Attack Level |
+| `+0x46` | `41 ep 60/61` | PEG Decay 1 Level |
+| `+0x47` | `41 ep 62/63` | PEG Decay 2 Level |
+| `+0x48` | `41 ep 64/65` | PEG Release Level |
+| `+0x49` | `41 ep 66` | PEG Depth |
+| `+0x4A` | `41 ep 67` | PEG Time Velocity Segment |
+| `+0x4B` | `41 ep 68` | PEG Time Velocity Sensitivity |
+| `+0x4C` | `41 ep 69` | PEG Depth Velocity Sensitivity |
+| `+0x4D` | `41 ep 6A` | PEG Depth Velocity Sensitivity Curve |
+| `+0x4E` | `41 ep 6B` | PEG Time Key Follow Sensitivity |
+| `+0x4F` | `41 ep 6C` | PEG Time Key Follow Center Note |
+
+**FEG (filter envelope; `42 ep` block begins at `+0x50`):**
+
+| Block offset | SysEx source | Field |
+| --- | --- | --- |
+| `+0x58` | `42 ep 0E` | FEG Hold Time 0 |
+| `+0x59` | `42 ep 0F` | FEG Attack Time 0 |
+| `+0x5A` | `42 ep 10` | FEG Decay 1 Time 0 |
+| `+0x5B` | `42 ep 11` | FEG Decay 2 Time 0 |
+| `+0x5C` | `42 ep 12` | FEG Release Time 0 |
+| `+0x5D` | `42 ep 13..14` | FEG Hold Level (1 byte) |
+| `+0x5E` | `42 ep 15..16` | FEG Attack Level (1 byte) |
+| `+0x5F` | `42 ep 17..18` | FEG Decay 1 Level (1 byte) |
+| `+0x60` | `42 ep 19..1A` | FEG Decay 2 Level (1 byte) |
+| `+0x61` | `42 ep 1B..1C` | FEG Release Level (1 byte) |
+| `+0x62` | `42 ep 1D` | FEG Depth |
+| `+0x63` | `42 ep 1E` | FEG Time Velocity Segment |
+| `+0x64` | `42 ep 1F` | FEG Time Velocity Sensitivity |
+| `+0x65` | `42 ep 20` | FEG Depth Velocity Sensitivity |
+| `+0x66` | `42 ep 21` | FEG Depth Velocity Sensitivity Curve |
+| `+0x67` | `42 ep 22` | FEG Time Key Follow Sensitivity |
+| `+0x68` | `42 ep 23` | FEG Time Key Follow Center Note |
+
+Verified against default-like element blocks: `+0x58..+0x68` reads `00 00 40 40 50 80 FF FF FF 80 68 04 40 40 02 40 18`,
+matching the documented 42 ep FEG defaults. AEG levels appear to be stored directly as `0x00..0x7F`; PEG/FEG levels are
+compressed to one byte with `0x80` as a centre/zero and `0xFF` as an upper extreme. The exact signed scaling of those
+multi-byte level fields is still **[STATIC-INFERRED]**, not fully decoded.
 
 ---
 
@@ -274,49 +379,67 @@ If an import fails, the sample-file naming is the first thing to check.
 The record in section 4 is the firmware's own record. In the decompressed 2.00.2 Program image (load address `0x20040000`,
 file offset = address − `0x20040000`):
 
-| Item | Address | Notes |
+| Item | Address / file offset | Notes |
 | --- | --- | --- |
-| Offset table | `0x2041157C` | 2024 × u32; wave N's directory entry = `0x2041351C + table[N−1]` |
+| Wave DB header | ROM `0x20411568` / file `0x3D1568` | Header fields: `+0x00=0x10` offset-table base, `+0x04=0x1FB4` dir offset, `+0x08=0x175BC` records offset, `+0x0C=0x14DBFC` records-end offset [STATIC] |
+| Offset table | ROM `0x20411578` (entry 1 at `0x2041157C`) | **2025 × u32** including entry 0; wave N's directory entry = `0x2041351C + table[N−1]`; accessor `0x20290AD0`, count `0x7E9` [STATIC] |
 | Directory | `0x2041351C` | entries `u32 header = count \| flag << 16`, followed by `count` record ids (ids are consecutive) |
-| Records | `0x20428B24` | **19,865** records × 64 bytes (the last directory id sits in the four bytes at `0x20428B20`, just before the first record) |
+| Records | `0x20428B24` | **19,865** records × 64 bytes, ids `0..19864`, ending at `0x2055F164` (the last directory id sits in the four bytes at `0x20428B20`, just before the first record); accessor `0x20290B04` [STATIC] |
+| Auxiliary lookup tables | `0x2055F164 + (hi − 1) * 512` | Selected by directory header high-u16 (`hi` in `1..10` for 18 waves, 0 for the rest); **512-byte pitch/lookup tables, not PCM**; accessor `0x20290B1C` [STATIC] |
 
+Static session-5 findings added to the earlier layout work:
+
+* Wave DB registration accessor: `0x202909F8` registers the DB from header pointer `0x10381168` (`0x20411568` ROM), called from
+  `0x20235A8C` via thunk `0x2027DDB0`. Record selection uses `0x20290C0C` and `0x2029143C`; zone decode wrapper `0x20290B44`.
 * Wave N = directory entry N, with entry 0 an internal looped-noise wave; Wave List names from seqtrak-docs `waves.csv`. Validated
   against hardware End Points of seven factory sampler waves and by stereo/mono name pairing across the whole list.
 * A waveform is **multi-zone**: its entry lists many records (key/velocity ranges); stereo waves have twice as many.
 * The firmware record uses the same fields as user records but fills them differently:
-  * `+0x2C` = `w12` (16-sample blocks). `16 × w12` equals the hardware End Point + 1 for 5 of 7 factory sampler waves. Because user
-    records confirm that this field is the **loop start**, the same reading very probably holds for factory waves.
-  * `+0x30` is always `16m − 1`. `+0x34` is a 17-bit value, **[UNKNOWN]**, and does not look like a sample position. `+0x38` and `+0x3C`
-    are `FFFFFFFF`.
+  * `+0x2C` = `w12` (16-sample blocks). `16 × w12` equals the hardware End Point + 1 for 5 of 7 factory sampler waves. Static parsing
+    confirms this is the loop start; the same reading holds for factory waves.
+  * `+0x30` is always `16m − 1` and is the playback/loop end field fed to the driver callback (§4). `+0x34` is the opaque factory
+    sample key/offset (passed to the runtime sample loader when `+0x13 == 0`), not a loop position. `+0x38` and `+0x3C` are `FFFFFFFF`;
+    `+0x3C` is not read by the standard parser.
   * One-shot-looking factory records have `+0x30 + 1 − 16·(+0x2C) = 16`; real loops have at least 80 (the documented minimum Loop Length).
     Single-cycle waveforms (`Saw Square`, `Digi 01`…) have `+0x2C = 0` and a length that is exactly one cycle at the root key.
   * The byte at `+0x0F` is 1 on 99.7% of the records that look one-shot, but a drum (wave 765, Timbale 1) reads 0, so it is not
     a clean "loop off" switch for factory waves.
   * One factory decode is **disputed**: the Sax 1 zone for note 69 decodes to a loop of just 80 samples, which does not match what
-    is heard. Factory loop *ends* are therefore not established.
-* The factory PCM is not in this image (about 84% of it is `0xFF` filler), and its stored format is unknown. User waves are raw 16-bit PCM.
+    is heard. Factory loop *ends* are therefore not established from audible checks.
+* The factory PCM is not in this image (most of the 64 MB image is `0xFF` padding), and its stored format/location remains unknown.
+  The runtime factory path passes the record `+0x34` key to the sample-cache manager (`0x2028F938` → `0x2027EA58`), which resolves
+  the data outside the Program image. The 512-byte auxiliary tables are pitch lookup data, not PCM. User waves are raw 16-bit PCM.
 
 ---
 
 ## 10. Open questions
 
-1. **Loop end:** does shortening `+0x30` and/or `+0x3C` end the loop early? (Tests E and F were built but not reported.)
-2. **`+0x38`:** device-written, differs between left and right of the same audio. Not a sum, XOR, CRC-16 (common variants), Adler or CRC-32 of the
-   file, nor a simple statistic of the samples. The generator copies a template value; whether a wrong value is rejected on import is unknown.
-3. **Several waveforms** in one Sound: sample file naming and the 7-versus-8 element limit (section 8).
-4. **Envelope bytes:** offsets of attack/decay/sustain/release inside an element block, to allow envelope presets.
-5. **Meaning of `+0x04`–`+0x0A`, `+0x0C`–`+0x0E`, `+0x10`–`+0x13`, `+0x20`–`+0x23`** and the factory-only values (`+0x34`, the 0–47 byte at `+0x12`).
-6. **Limits:** maximum sample length, accepted sample rates beyond 44.1 kHz, maximum samples per package.
-7. **Stored element head:** how the wave u16 relates to Element Assign / Wave Select / Wave Number.
+1. **Loop end:** static code shows the playback end comes from `+0x30` and `+0x3C` is never read (§4). Audible confirmation of shortening
+   `+0x30` (tests E and F) is still pending.
+2. **`+0x38`:** resolved as a **user content/sample lookup handle**, not a checksum (§4, §11). What remains open is the exact generator /
+   storage table on the importer side, and whether an arbitrary/incorrect handle is rejected on import.
+3. **Several waveforms** in one Sound: sample file naming and the corrected **eight element blocks** (§6). The 141-byte/7-element model was
+   wrong; whether the importer accepts multiple waveform files is still untested.
+4. **Envelope bytes:** AEG/PEG/FEG offsets are mapped (§6, [STATIC]); exact signed scaling of compressed PEG/FEG levels remains inferred.
+5. **Semantics of remaining keybank fields:** `+0x04`, `+0x05`, `+0x07`, `+0x0C`, `+0x10`, `+0x11`, `+0x12`, `+0x14`, `+0x22/+0x23`, and the
+   alternate `+0x0E == 4` branch fields are read but not yet semantically named.
+6. **Limits:** maximum sample length, accepted sample rates beyond 44.1 kHz, maximum samples per package. The static rate table lists
+   accepted rate values (`44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`), but device behavior
+   for non-44.1 kHz data is untested.
+7. **Stored element head:** how the wave u16 relates to Element Assign / Wave Select / Wave Number remains unresolved.
+8. **Import/storage layer:** Y3S/XML/ZIP import and the assignment of `+0x38` / `+0x2C` / `+0x30` are not in the Program image; they live
+   in the app/device storage layer.
 
 ---
 
 ## 11. About `+0x38`
 
 In the gamelan record it is `0x4EAC` (20140); in the two channels of a stereo patch it was 36072 and 53005 for audio that differs by about one least-significant
-bit between channels, so it is not a smooth statistic. Candidates ruled out on the raw 16-bit PCM: sum of int16 or bytes mod 65536, XOR of
+bit between channels, so it was never a smooth statistic. Candidates ruled out on the raw 16-bit PCM: sum of int16 or bytes mod 65536, XOR of
 16-bit words, CRC-16 (CCITT, ARC/ANSI, Kermit and similar variants, with common init/xor values), CRC-32 low/high half, Adler-32 low/high half,
-peak, RMS, mean magnitude, sum of squares. In firmware records it is `FFFFFFFF`.
+peak, RMS, mean magnitude, sum of squares. Static analysis explains why: for user records (`+0x13 == 1`), the **low 16 bits are a
+content/sample lookup handle** passed to `0x202DCB2C` → `0x2027F890`; the high 16 bits are discarded. Generation of that handle was not
+found in the Program image. In firmware records `+0x38` is `FFFFFFFF`.
 
 ---
 
@@ -324,6 +447,8 @@ peak, RMS, mean magnitude, sum of squares. In firmware records it is `FFFFFFFF`.
 
 * **Third-party patch:** `flight_edit01.Y3S`: stereo, whole WAV files stored as sample data, with a hand-added loop that the device did not honour.
 * **Device-made:** `gamelan_midhigh_edit01.Y3S` (mono one-shot, clean record) and `Soprano_Sax_edit01.Y3S` (Sound-only, factory wave 395).
-* **Firmware:** SEQTRAK 2.00.2 Program image (decompressed).
+* **Firmware:** SEQTRAK 2.00.2 Program image (decompressed); session-5 static parser/voice-setup analysis (`0x202DCDD8`, `0x202DCB74`,
+  `0x20079904`, `0x200681C8`, factory wave DB accessors `0x202909F8`..`0x2029143C`).
+* **Catalog corpus:** 6,383 sample-bearing sound packages and 40 expansion `.Y3P` project packs from the local research corpus; see `11-content-catalog-and-app.md`.
 * **Reference docs:** `jaeggerr/seqtrak-docs` (SysEx parameter table, Wave List) and TweakTrak (`tweaktrak.ibiza.dev`) for the element parameter groups.
 * Loop variants A–D (section 1) were produced by editing only record bytes of the gamelan patch and importing each on a unit.

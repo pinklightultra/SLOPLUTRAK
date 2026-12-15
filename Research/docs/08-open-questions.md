@@ -1,6 +1,57 @@
 # Open questions and next steps
 
-## 12. Open questions / next steps
+## Session 5 research handoff (current)
+
+Use this section first. Detailed session 1–4 notes remain below for provenance; several of their items are now resolved.
+
+### What changed in this pass
+
+- **Corrected `sound.bin` geometry (`10-Y3S-spec.md` §6):** eight element blocks of **143 bytes (`0x8F`)**, starting at
+  `0x15C`; wave u16 at `block + 0x8C`. AEG/PEG/FEG field offsets are mapped (static analysis).
+- **Corrected preset/wave tables (`03-asset-tables.md`):** preset table starts at `0xFC0000` (the earlier `0xFBFFFF`
+  "leading byte" was an off-by-one); wave DB header is at ROM `0x20411568`, 2,025-entry offset table, 19,865 records, and
+  auxiliary 512-byte pitch lookup tables are not PCM.
+- **Keybank record semantics (`10-Y3S-spec.md` §4):** `+0x2C` loop start; `+0x30` playback/loop end; `+0x3C` never read by
+  the parser/voice setup; `+0x38` is a low-16-bit user content/sample lookup handle (not a checksum); `+0x34` is the factory
+  sample key/offset; `+0x13` selects factory/user data source.
+- **Factory wave access path:** header/accessor chain and runtime sample-cache lookup identified; factory PCM confirmed
+  absent from the Program image.
+- **Content corpus format (`11-content-catalog-and-app.md`):** package/type counts, `sound.bin` vs `element.bin` layouts,
+  all corpus waveforms stereo/44.1 kHz/one-shot, and the catalog `+0x30=26463`/`+0x3C=26464` metadata anomaly.
+- **Tempo/MIDI:** see `07-tempo-and-tap-tempo.md` (session-5 trace appended there once complete).
+
+### Highest-priority open questions
+
+1. **Hardware validation of Y3S end/loop edits:** shorten `+0x30` (and separately `+0x3C`) in a known working patch, then
+   import and listen. Static analysis predicts `+0x30` controls loop/playback end and `+0x3C` is ignored, but this needs
+   [HW] confirmation (tests E/F).
+2. **Hardware validation of mapped envelopes:** edit AEG/PEG/FEG bytes at the documented offsets and verify audible changes;
+   decode the exact signed scaling of compressed PEG/FEG level bytes.
+3. **Import/storage layer outside the Program image:** where `.Y3S`/XML/ZIP extraction happens, how it assigns `+0x38`
+   content handles, `+0x2C`/`+0x30` fields, and content numbers. The Program image only reads these values.
+4. **Factory PCM location/format:** trace the runtime sample-cache manager (`0x2028F938` → `0x2027EA58`) and the source of
+   factory `+0x34` keys; PCM is not in the Program image. Do not keep searching the Program image for PCM.
+5. **Remaining keybank fields:** semantic names for `+0x04`, `+0x05`, `+0x07`, `+0x0C`, `+0x10`, `+0x11`, `+0x12`, `+0x14`,
+   `+0x22/+0x23`, and the alternate `+0x0E == 4` branch fields.
+6. **Multiple waveforms per Sound:** test the proposed `waveform0/1`, sample counter, and eight-element-block layout on
+   hardware; confirm whether sample file naming is as inferred.
+7. **Tempo / tap-tempo follow-ups:** check `07-tempo-and-tap-tempo.md` for the live tempo property/clock findings and the
+   remaining inbound-SysEx consumer question (U4) / hardware confirmation of U3.
+8. **Limits and rates:** test non-44.1 kHz sample rates, max sample length, max waveforms/samples per package; static rate
+   table lists `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`.
+9. **App packaging/import rules:** statically inspect the Windows app's non-secret packing/import logic for content-number
+   rewriting and XML handling (acquisition/auth details intentionally omitted).
+
+### Working rules for new agents
+
+- Read `10-Y3S-spec.md` §4/§6 before editing any `sound.bin`/`waveform*.bin`; the 141-byte/7-element model is obsolete.
+- Label static findings `[STATIC]` / `[STATIC-INFERRED]`; do not upgrade them to `[HW]` without a device test.
+- Do not commit firmware, catalog packages, samples, or downloaded copyrighted content to this repository.
+- Do not include catalog acquisition credentials/endpoints or downloader instructions in research notes.
+
+---
+
+## 12. Open questions / next steps (session 1–4 log)
 
 1. ~~Does any button/panel press broadcast over MIDI at all?~~ **Answered (§9): yes.** Record and BPM± both confirmed live.
 2. ~~Trace `FUN_203b5e60` and `FUN_203ba090`~~ **Done (§8c/8d): both confirmed generic tree/event utilities, not tempo-specific.**
@@ -8,8 +59,8 @@
 4. ~~Find the caller(s) of `FUN_2022e044`; find other callers of `FUN_201c8fa8`; check neighboring entries for pattern consistency.~~ **All resolved across sessions 1–3 — see §8h/§11b/§11c.** **Session 4 update:** `0x10349D10` is a text-accessor vtable (§11d-3); the Tempo chain is resolved differently, via the parameter table and the BPM handler (§11d). Current top priority: §11d-11.
 5. **Corrected by session 3 (§11b/§11c), not a hard boundary after all:** `0x10000000`–`0x1FFFFFFF` is on-chip SRAM/TCM, but the specific range `0x10000000–0x105fdaf8` is a plain ROM→RAM boot copy (source ROM `0x20090400`) and **is statically readable** via `ROM = RAM - 0x10000000 + 0x20090400` — proven correct against already-decompiled code. Code relocated here for execution speed was never actually unreadable, just at a different address than expected. Still genuinely unreadable: the zero-filled `0x11000000+` BSS region (no ROM source exists), and any data a registration/constructor call *writes* into this copied range after boot (its post-boot state isn't in ROM, only whatever placeholder was there at copy time).
 6. Panel-control name table (`0x3ad52c`), `Port_Ebs*` strings, the `"Tempo"` display string, `sysExParam`, `bluetooth_midi_adapter.cpp`, `rtg_if_message.cpp`, and the MIDI-blocked strings are all confirmed to have **zero static cross-references** in *both* ARM and Thumb mode, full-image — per §8e, this was considered closed in session 3, but **session 4 withdrew that** (§11d-1 #4): with the RAM mirror loaded in Ghidra these strings and tables *are* statically referenced.
-7. **Find the pointer from a 64-byte wave record to its actual PCM data** — needed to extract/listen to raw samples and verify loop-point field guesses from §7. Unrelated side-thread, lower priority than the Tempo hunt.
-8. **Confirm or refute the loop-point field guesses** (waveform record offsets `0x30`/`0x34`/`0x38`) with a controlled diff of two `.Y3S` exports differing only in loop settings.
+7. **Find the pointer from a 64-byte wave record to its actual PCM data** — **session 5 update:** factory records resolve through opaque `+0x34` keys into runtime sample-cache manager `0x2028F938` → `0x2027EA58`; PCM is confirmed absent from the Program image. External storage/format remains open (`10-Y3S-spec.md` §9).
+8. **Confirm or refute the loop-point field guesses** — **session 5 update:** static parser shows `+0x2C` = loop start, `+0x30` = playback/loop end, `+0x3C` never read, `+0x38` = low-16-bit user content handle, `+0x34` = factory key. Hardware test E/F for shortening `+0x30` is still pending (`10-Y3S-spec.md` §4/§10).
 9. ~~Installer checksum/validation beyond the Boot-only helper~~ **Answered (§10): fully traced and confirmed on real hardware. Checksum is a little-endian uint32 at header `+0x40`, equal to the sum of all decompressed bytes mod 2³².**
 10. **Ghidra jump-table recovery is a known dead end** (§8f) — confirmed via external research to be a structural Ghidra limitation (JumpBasic path-meld algorithm), not a settings fix. Don't spend time looking for a Ghidra option to fix it.
 11. **[Tempo-set function: FOUND (§11d-8). Button handler for BPM±: FOUND. Still open: the synth-pad event hook and a time source — see §11d-11.]** *Original item:* find the tempo-set function and the button-event dispatcher, toward a tap-tempo patch. The flashing pipeline is now proven end-to-end (§10), so this is the actual goal going forward. BPM− is confirmed (§9) to produce clean one-step Tempo SysEx on real hardware, so a setter function exists and is reachable from the panel-button handler — find it, then find where button events are dispatched (a long-press or an otherwise-unused combo is the likely hook point for a tap gesture), then a tick/timer source for measuring inter-tap intervals.

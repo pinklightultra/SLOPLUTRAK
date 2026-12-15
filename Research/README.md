@@ -10,7 +10,11 @@ This repository is a working research reference, not a claim that every observat
 - A cosmetic firmware patch was accepted by real hardware, proving the decompress → patch → recompress → checksum → flash workflow.
 - The BPM+/BPM− path is traced to the Tempo row in a runtime-built parameter table.
 - Tap-tempo build 1 is implemented, offline-tested, and packaged in the original research notes. It is confirmed to work on real hardware.
-- The highest-value next experiment is to verify that `set_param(mgr, 0x29, bpm)` changes the actual sequencer tempo on hardware.
+- Session 5 static analysis corrected the Y3S `sound.bin` element geometry (eight 143-byte blocks) and mapped AEG/PEG/FEG
+  envelope offsets; resolved the keybank `+0x2C/+0x30/+0x34/+0x38/+0x3C` roles; mapped the factory wave DB accessors and
+  confirmed factory PCM is outside the Program image.
+- A local research corpus of official content packages was analyzed for format variation (`11-content-catalog-and-app.md`);
+  corpus/package files are not stored in this repository.
 
 ## Where to start
 
@@ -23,8 +27,10 @@ This repository is a working research reference, not a claim that every observat
 | [05 — MIDI and SysEx](docs/05-midi-sysex.md) | Parameter-change format, Tempo address, hardware captures |
 | [06 — Firmware flashing pipeline](docs/06-flashing-pipeline.md) | Header fields, checksums, validation, recompression, proven test patch |
 | [07 — Tempo and tap-tempo](docs/07-tempo-and-tap-tempo.md) | Session 2–4 trace, Tempo setter, gesture specification, patch implementation |
-| [08 — Open questions](docs/08-open-questions.md) | Remaining investigations and next experiments |
+| [08 — Open questions](docs/08-open-questions.md) | Current research handoff, remaining investigations and next experiments |
 | [09 — Tooling](docs/09-tooling.md) | LZSS code, Ghidra setup, address helpers, emulation workflow |
+| [10 — Y3S content package format](docs/10-Y3S-spec.md) | Loop fields, keybank records, corrected element geometry and envelope map |
+| [11 — Content package corpus and app observations](docs/11-content-catalog-and-app.md) | Package counts/types, file-set variations, corpus waveform anomalies |
 | [Research history](docs/research-history.md) | Superseded hypotheses and session findings retained for provenance |
 
 ## Confidence and provenance

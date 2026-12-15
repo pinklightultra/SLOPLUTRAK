@@ -13,5 +13,6 @@
 | §12 | `docs/08-open-questions.md` |
 | §13 | `docs/09-tooling.md` |
 | §§11b–11c | `docs/research-history.md` |
+| Session 5 Y3S/content/static-analysis notes | `docs/03-asset-tables.md`, `docs/07-tempo-and-tap-tempo.md`, `docs/08-open-questions.md`, `docs/10-Y3S-spec.md`, `docs/11-content-catalog-and-app.md` |
 
 The original section headings and technical text are retained within the destination files. This mapping is intended to make future updates easier without discarding the original investigation trail.
