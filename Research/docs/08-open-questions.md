@@ -18,9 +18,10 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
   absent from the Program image.
 - **Content corpus format (`11-content-catalog-and-app.md`):** package/type counts, `sound.bin` vs `element.bin` layouts,
   all corpus waveforms stereo/44.1 kHz/one-shot, and the catalog `+0x30=26463`/`+0x3C=26464` metadata anomaly.
-- **Tempo/MIDI:** session-5 static trace finds the live tempo property (`Model_PerformanceParameter+0xD8`, property ID 1)
-  and its clock consumer that computes `60,000,000 / BPM` at `0x2013E8D8`; see `07-tempo-and-tap-tempo.md` §11e. Inbound
-  external SysEx routing (U4) remains open.
+- **Tempo/MIDI:** session-5 static trace finds the live tempo property (`Model_PerformanceParameter+0xD8`, property ID 1),
+  its clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and the inbound Tempo SysEx consumer chain
+  (CMS parser → `0x201D903C` → property 1 → BPM-handler observer); see `07-tempo-and-tap-tempo.md` §11e. A static CMS
+  device-filter conflict remains for external MIDI vs. the hardware-confirmed public behavior.
 
 ### Highest-priority open questions
 
@@ -37,9 +38,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
    `+0x22/+0x23`, and the alternate `+0x0E == 4` branch fields.
 6. **Multiple waveforms per Sound:** test the proposed `waveform0/1`, sample counter, and eight-element-block layout on
    hardware; confirm whether sample file naming is as inferred.
-7. **Tempo / tap-tempo follow-ups:** the live tempo property (`+0xD8`, property ID 1) and clock consumer are mapped statically
-   (`07-tempo-and-tap-tempo.md` §11e); still open are the inbound external SysEx route to that property (U4) and final hardware
-   confirmation of the property-level behavior (U3).
+7. **Tempo / tap-tempo follow-ups:** the live tempo property (`+0xD8`, property ID 1), clock consumer, and inbound Tempo
+   parser/dispatch to that property are mapped statically (`07-tempo-and-tap-tempo.md` §11e). Still open: confirm the
+   property-setter observer callback path at instruction level; determine whether the live clock immediately re-schedules on
+   mid-playback tempo changes; resolve the CMS device-filter conflict between static `source=4` behavior and the
+   hardware-confirmed external Tempo SysEx case; final hardware confirmation of the property-level behavior (U3).
 8. **Limits and rates:** test non-44.1 kHz sample rates, max sample length, max waveforms/samples per package; static rate
    table lists `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`.
 9. **App packaging/import rules:** statically inspect the Windows app's non-secret packing/import logic for content-number
@@ -73,6 +76,6 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
 14. **TOP PRIORITY — tap tempo: BUILT, offline-verified, awaiting a hardware test (§11d-11e; specification in §11d-11a), gestures (A) `page` + any synth pad, (B) `bpm+` + any synth pad (both, for handedness).** Work plan and unknowns U1–U6 are in §11d-11. First reads: `0x200bc8e8`, `0x200b9150`; then the synth-pad listener wiring and a tick source.
 15. **Hardware experiment for U3** (does `set_param(mgr,0x29,…)` actually change the sequencer tempo, or only broadcast?) — cheapest first on-device test.
 16. Examine the other unexplained members of the aggregate built by `FUN_2021e294`, and decide whether `FUN_2022f238` / `FUN_2022ddec` are text tables too (§11d-1 #2).
-17. Find where an inbound Tempo SysEx (`30 40 76`) is consumed (U4): the engine parser returns "not handled"; the consumer of the forwarded buffer at `(this+0x58)+0x38` is unread.
+17. Find where an inbound Tempo SysEx (`30 40 76`) is consumed (U4) — **session 5 update:** traced to the CMS contents service parser/dispatch → `0x201D903C` → `Model_PerformanceParameter` property ID 1 (`07-tempo-and-tap-tempo.md` §11e). A CMS device-filter conflict for external MIDI remains open.
 18. Identify the `ah=01 am=10` rows (`0x13, 0x1d, 0x1f, 0x20`) routed through `FUN_200a870c`, (`master` is the **ALL** button; **ALL + BPM+ toggles the metronome** per the user — so `0x200bca18` / action `0x39` are presumably that toggle; not verified, not worth verifying).
 19. Verify the copy routine `0x200407d4` argument semantics (`dst_end` vs length) and re-check the tail rows of the parameter table (§11d-3).

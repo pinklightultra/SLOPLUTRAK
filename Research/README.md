@@ -15,8 +15,9 @@ This repository is a working research reference, not a claim that every observat
   confirmed factory PCM is outside the Program image.
 - A local research corpus of official content packages was analyzed for format variation (`11-content-catalog-and-app.md`);
   corpus/package files are not stored in this repository.
-- Session 5 static trace identified the live tempo model property (property ID 1 at `Model_PerformanceParameter+0xD8`) and
-  its clock consumer (`60,000,000 / BPM` at `0x2013E8D8`); inbound external SysEx routing remains open.
+- Session 5 static trace identified the live tempo model property (property ID 1 at `Model_PerformanceParameter+0xD8`),
+  its clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and the inbound Tempo SysEx consumer chain into that property;
+  an unresolved CMS device-filter question remains for the external-MIDI path.
 
 ## Where to start
 

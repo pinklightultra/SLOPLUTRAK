@@ -64,7 +64,7 @@ Address convention: **ROM** addresses are file offsets + `0x20040000`. Code list
 
 - `FUN_20135f84(this, buf, len, source, force_forward)` is the **MIDI input router**: if `source==4`, `FUN_20135eb0` (address filter over 6-byte entries at `this+0x368..0x36c`) can swallow the message; otherwise the engine parser `FUN_20147f0c(*(this+0x50), buf, len, source)` runs. **That function returns 0 = consumed, nonzero = not handled**; unhandled messages are copied into a 0x2000-byte buffer at `(this+0x58)+0x38` and posted via `thunk_FUN_200671b4` (an indirect jump). If `source != 4` the message is also forwarded unconditionally to the object at `this+0x5c` (looks like MIDI thru/merge). `force_forward != 0` skips parsing entirely.
 - Callers pass `source` = 1 (the three builders above), 4 (two sites at `0x201371ec`, `0x20137364`), 3 (six sites in the `0x2014xxxx` handler cluster, likely re-emission), plus two unresolved (`0x2013d8c8`, `0x20143a64`).
-- **Tempo is not consumed by the engine parser** (`am=0x40 → 0xff`, return 1). Where an inbound Tempo SysEx *is* acted on is **still unknown** (see §11d-11).
+- **Tempo is not consumed by the engine parser** (`am=0x40 → 0xff`, return 1). The forwarded packet is consumed later by the CMS contents service — **resolved in session 5, see §11e**.
 - `0x20194a08` (entry; `cmp r1,#9` precedes the `push` at `0x20194a0c`) is a **"message is in the registered set" filter**: for `buf[1]==0x43` it loops a u16 index vector at RAM `0x11128da4`, comparing `buf[6..8]` with table rows; otherwise it matches byte patterns from a vector at `0x11129238` (`0xff` = wildcard). Callers: `0x2011502c`, `0x20115098`, `0x20116e24` (not examined). The vectors are runtime-filled; whether index `0x29` is in them is unknown.
 
 ### 11d-6. Manager class and the observer chain
@@ -175,7 +175,7 @@ A property holder object has: **id selector u16 at `+0x26`** (e.g. `*(u16*)(prop
 - **U1 — where synth-pad press events are handled (RESOLVED in §11d-11d: `on_pad` `0x200d6dc8`).** Pads are `0x28`-byte controls of the same class; their listener wiring has **not been read**. A tap hook must catch pad presses and test `page` / BPM held-state. Candidate approach: find the constructor/binder for the pad group (`FUN_20125ad0` and the object that owns `synth_pad`) and the code that attaches pad listeners.
 - **U2 — a time source.** Timers are posted to a `timer_mgr+4` queue via `0x200b9150` (unread); no free-running tick/clock getter has been found. Options: reuse the timer-object mechanism (a repeating short timer incrementing a counter), or find the RTOS tick call (eForce).
 - **U3 — does `set_param` change the engine tempo?** Established: it requests a SysEx broadcast and the BPM handler's value (`+0x40`) refreshes via a model-property notification (`0x200bce94`, *likely*). Not established: that the audible/sequencer tempo is stored/applied through this same path. A hardware test (patching a button to call `set_param` with a fixed BPM) would settle it cheaply.
-- **U4 — where an inbound Tempo SysEx (`30 40 76`) is consumed** (the engine parser returns "not handled"; the forwarded buffer's consumer is unread). Useful as an alternative way to set tempo.
+- **U4 — where an inbound Tempo SysEx (`30 40 76`) is consumed** (**resolved in session 5, §11e:** CMS parser → `0x201D903C` → `Model_PerformanceParameter` property 1; see also the unresolved external-MIDI device-filter conflict there). Useful as an alternative way to set tempo.
 - **U5 — code space** for the patch (candidate found in §11d-11d: the manager's destructor D1, 2,156 usable bytes): find zero-padded/unused regions inside the copied range, or rewrite an existing function in place.
 - **U6 — `0x200bc8e8`, `0x200bca18`, `0x200bce10`, `0x200b9150`, `0x200ab278`, `0x200b05d4`, `0x200b0fd0`, `0x200a8aa0`, `0x200b2dd4`** are unread helpers on the BPM path.
 
@@ -404,6 +404,78 @@ This pass followed the **value path** rather than the parameter-index path and f
   by the internal clock/timing subsystem, and the BPM handler's `+0x40` working value mirrors/observes that property.
   This supports the existing tap-tempo route through `bump` → `set_param(mgr, 0x29, …)`.
 
-**Still open:** the exact route by which an inbound external Tempo SysEx reaches property 1 (U4) and the final hardware
-confirmation of the property-level path (U3). The earlier parameter-table row `0x29` remains the outbound/manager
-addressing row; property ID `1` is the inner model property namespace.
+### Inbound Tempo SysEx consumer chain [STATIC, high confidence]
+
+The previously unknown consumer (U4) was traced through the CMS contents service:
+
+```
+router 0x20135f84
+  -> portA (stream_cms_sink)+0x38 -> 0x200875B4
+  -> CMS endpoint stream_cms_sink -> 0x201A982C -> 0x201A4F1C -> 0x201CD508
+```
+
+- SysEx parser `0x2021E620` recognizes `F0 43 10 7F 1C 0C ah am al data… F7` as event type 1:
+  - `event+1` = device nibble (`byte2 & 0x0F`; `0` for the standard `10` packet),
+  - `event+4/+5/+6` = `ah/am/al` (`30/40/76`),
+  - `event+8` = pointer to data bytes (`buf+9`).
+- Dispatch: `0x201CD450` type 1 → `0x201CB644` → generic
+  `0x20261388([contents+0xFC+0x72C], 0x30, 0x40, 0x76, dataPtr)`.
+- Handler table: `(ah<<8|am)=0x3040` maps via the collection built by `0x20269670` to a submap built by `0x20212750`;
+  `al=0x76` maps to a 4-byte stateless handler object with vtable `0x10341030` (ROM `0x203D1430`).
+- Handler wrapper `0x201E3DD4` parses a 16-bit value; its size-validation slot (`0x201D29C0`) returns `2`, so the packet must
+  contain exactly two data bytes followed by `F7` (validated by `0x20260A34`). It then calls **`0x201D903C`**.
+- `0x201D903C` resolves the model through the handler owner context (`paramBlock+0x704`, getter `0x201A3798` →
+  `0x2018C478`) to the global **`Model_PerformanceParameter`**, sets property ID `1` (`*(u16*)(model+0xFE)=1`), and calls
+  the `param16` property setter slot `+0xA4` = `0x2023A1A8`.
+
+**Observer link:** the BPM handler `mgr[0x23]` constructor `0x200BCF10` registers observer `handler+0x38` (vtable
+`0x10337758`) on this same model property (`model+0xF8` observer list). Observer slot 2 = `0x200BCEEC`: when the
+notification phase selector `r3 == 1`, it reads the u16 from `r2` and calls `0x200BCE94(handler, value)`, which stores the new
+value into BPM handler `+0x48` and `+0x40` and calls `apply` `0x200BCAC8` for UI refresh. The full property-setter observer
+notification loop (`0x2023A1A8` → `0x203C66B8` → `0x2008533C`) was not stepped instruction-by-instruction, but the shape
+strongly matches this callback path.
+
+### Device-filter conflict for external MIDI [STATIC; unresolved]
+
+`0x201CD508` applies a device filter **after parsing and before dispatch**:
+
+- `source == 1` → accepted immediately.
+- Else if parsed device byte == `0xFF` → accepted.
+- Else read `[paramBlock+0x71C]` (absolute CMS contents `+0x818`), initialized to `0xFF` by `0x201CA55C`:
+  - `0x7F` = accept all devices,
+  - `0xFF` = reject with error 3,
+  - `0..0x0F` = device nibble must match, else error 4.
+
+For the standard Tempo packet `F0 43 10 7F 1C 0C 30 40 76 … F7`, the parsed device nibble is `0`. The filter setter
+`0x201CA6D4` exists but has **no direct BL caller, literal-pool pointer, movw/movt reference, or vtable reference** in the
+image — it appears statically dead/unused.
+
+Meanwhile:
+
+- the manager UI emitter port `mgr+0x3C` has port type byte `1`; when it publishes `set_param` SysEx to `stream_mms_sink`,
+  the publisher uses the default source = port type `1`, so the router → CMS path receives **source 1** and bypasses the filter;
+- a separate external-side module port (created at `0x20114C10`, bound to `stream_mms_sink` at `0x2011486C`) has port type
+  byte **`4`**. Router `0x20135F84` treats source `4` specially (address filter `0x20135EB0`, no IOPort echo), consistent
+  with external MIDI input.
+
+**Conflict:** the public MIDI Data List / repo notes say external Tempo SysEx works on hardware, but by static reading an
+external `source=4` standard Tempo packet would be rejected by the default `0xFF` filter before reaching the handler.
+Unresolved possibilities: external MIDI reaches the router/CMS with source `1` in the accepted path; the filter byte is
+changed at runtime by a mechanism not found statically; or the effective external packet/filter condition differs. Runtime
+observation of the source byte entering `0x201CD508` and the value at `paramBlock+0x71C` is needed if external SysEx
+behavior matters.
+
+### Tap-tempo relevance
+
+- The internal `set_param(mgr, 0x29, bpm)` / `bump` path uses source `1` through `stream_mms_sink` → router → CMS handler →
+  `Model_PerformanceParameter` property 1. This is strongly consistent with updating the same authoritative tempo property
+  observed by the BPM UI and consumed by the timing subsystem; confidence is **medium-high** that `set_param` changes real
+  device tempo via the CMS loopback, not just broadcasting SysEx.
+- For **external** inbound Tempo SysEx, the consumer chain is identified, but whether the standard external packet passes the
+  CMS device filter remains the key open point.
+
+**Remaining unknowns:** full observer-notification instruction trace; whether the live clock re-reads property 1 immediately
+on a mid-playback tempo change versus at the next state/clock event; resolution of the external-MIDI device-filter conflict;
+exact name/label of the module containing the type-4 `stream_mms_sink` port (task entry `0x201126B4` neighborhood). The
+earlier parameter-table row `0x29` remains the outbound/manager addressing row; property ID `1` is the inner model property
+namespace.
