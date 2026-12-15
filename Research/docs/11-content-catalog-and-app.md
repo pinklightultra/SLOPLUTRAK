@@ -48,6 +48,9 @@ File-set patterns observed across the corpus:
   noted in `10-Y3S-spec.md` §8.
 * XML still carries useful metadata (`Name`, `Tag1`, `Tag2`, `MainCategory`, `SubCategory`, `Commercial`, `Favorite`) and links
   `sampleK.xml` via `<WaveformNumber>` + `<KeybankNumber>` + `<DataSize>`.
+* App-side static analysis shows these sample-bearing packages match the app's template-driven creation path (`CreateSound`/
+  `CreateElement`/`CreateWaveform` fixed placeholder numbers and copied stock waveform template), while `.Y3P` project archives
+  carry minimal XML, corrected waveform lengths, and locally renumbered/renamed/reordered content. See §3/§4.
 
 ## 2. Expansion project packs
 
@@ -82,20 +85,84 @@ A local corpus of **40 expansion project archives** (`.Y3P`) was also examined:
 Static inspection of the Windows app (Unity 2022.3 with IL2CPP and native plugins for firmware update, MIDI/file transfer,
 and audio) shows that it ships stock template assets under its streaming assets:
 
-- `Sound/sound.bin`
-- `Waveform/waveform.bin`
-- `Waveform/sample0.bin`, `Waveform/sample1.bin`
+| Asset | Size | Notes |
+| --- | ---: | --- |
+| `Sound/sound.bin` | 1,792 B | first element wave field at `0x1E8` = `1260` (`0x4EC`) |
+| `Element/element.bin` | 512 B | wave field at `0x100` = `1260` (`0x4EC`) |
+| `Waveform/waveform.bin` | 132 B | `count=2`; both records `+0x13=1`, `+0x30=26463`, `+0x3C=26464`; `+0x38 = 38704` (keybank 0), `44900` (keybank 1) |
+| `Waveform/sample0.bin`, `sample1.bin` | 377,502 B each | stock template samples |
 
-These are useful as clean layout references for the portable `sound.bin`/`waveform.bin` structures documented in
-`10-Y3S-spec.md`. The app also implements the catalog-side packaging/import rules and content-number assignment; those
-rules are not present in the Program image (see `10-Y3S-spec.md` §10). Client configuration and transport details are
-intentionally not reproduced here.
+App `ContentFileManager.CreateSound` / `CreateElement` / `CreateWaveform` copy these templates verbatim and assign fixed
+placeholder ContentNumbers: Sound `4096`, Element `512`, embedded waveform `1260`, standalone waveform `8192`. `CreateWaveform`
+never recalculates keybank metadata, which directly explains the catalog-corpus placeholder values (`sound=4096`,
+`element=512`, waveform `1260`, `+0x30=26463`/`+0x3C=26464`, fixed `+0x38` handles) rather than being a device-generated
+anomaly. Album/package XMLs emitted by the app's `XmlSerializer` paths also look different from the minimal XMLs inside
+`.Y3P` project archives.
 
-## 4. What this corpus is useful for
+These assets are clean layout references for the portable `sound.bin`/`element.bin`/`waveform.bin` structures documented in
+`10-Y3S-spec.md`. Client configuration/collection mechanics are intentionally not reproduced here.
+
+## 4. App content creation/import/export pipeline [APP]
+
+- **Creation:** `ContentFileManager.CreateSound` / `CreateElement` copy the stock binary and write names via 7-bit packed
+  fields (`sound.bin` offset `0x08` size 100; `element.bin` offset `0x04` size 95). `CreateSample` writes `sampleN.xml`
+  (`WaveformNumber`, `KeybankNumber`, `DataSize`) plus raw channel PCM without WAV headers. `CreateWaveform` writes
+  `waveform0.*` for sound/element-embedded waveforms and `waveform.*` for standalone waveforms.
+- **XML parsing defaults:** `ContentData(XElement)` supplies defaults for missing ContentNumber/UUID/Order/Name/Tags/Commercial;
+  `SoundData` parses MainCategory/SubCategory/Type/Favorite; `WaveformData` defaults MainCategory to 3; `ElementData` parses
+  only SubCategory/Favorite and leaves MainCategory/Type at `0`, making `IsPreset` (`MainCategory == 0`) true for elements
+  loaded through that ctor. `ProjectData` is deserialized via `XmlSerializer`.
+- **Y3S import/backup:** `DeserializeY3SToContentData` extracts to `persistentDataPath/tmp`, requires one subdirectory and
+  `sound.xml`/`element.xml`, reads the display name from the binary, and Sound categories from `sound.bin` offsets
+  `0x6D`/`0x6E`. `LoadSoundData`/`LoadElementData` copy content into app directories and send via `ContentDataTransfer`.
+- **Received-content placement:** `UpdateReceivedSound`/`UpdateReceivedElement`/`UpdateReceivedWaveform` locate the zero-UUID
+  or matching ContentNumber directory, move it to `<root>/<received UUID>` and rewrite `<UUID>`; waveform update forces
+  `<MainCategory>3`. `UpdateReceivedProject` rewrites UUID/name/CompatibleVersion/CreatedDate and gives new UUIDs to element XMLs
+  with ContentNumber `>1479`.
+- **Duplicate UUID fix before bulk backup:** `ReplaceDuplicateUuids` operates on user sounds (`ContentNumber >= 4096`,
+  `SubCategory != 15`) and elements (`!IsPreset`); groups by UUID, keeps the first, assigns new Guids to later duplicates,
+  sends device attribute UUID updates, and delays 10 ms between them.
+- **Project send preprocessing:** `SendingProjectPreprocessor` works in `Projects/Tmp`: deletes Element 8, renumbers user
+  sounds from `0x1800` and elements from `0x600`, remaps/deletes chains already present on the device using content-attribute
+  maps, patches `project.bin` waveform/drum-kit fields, renames content files sequentially, and zeroes sound/element `<Order>`.
+  Full offsets and rules are in `10-Y3S-spec.md` §8/§13.
+- **File extensions/PC project handling:** `.Y3S` single sound/element backup; `.Y3P` project zip (flat project directory,
+  exported with `ZipFile.CreateFromDirectory`, imported by extracting to `Projects/tmp`, deserializing `project.xml`, moving to
+  `Projects/<UUID>`); `.Y3F` full user-content backup.
+
+## 5. Native `FileTransferOverMidiPlugin` protocol [NATIVE]
+
+The Windows native file-transfer plugin implements a receipt-driven SysEx streaming protocol:
+
+- **API types:** `FTOMPluginSendFiles(type, number, dir, soundCount, elementCount, waveformCount, sampleCount)` with
+  `0=project`, `1=sound`, `2=element`, `3=waveform`; matching receive/cancel/callback APIs exist.
+- **Request frame (app→device):** 10 bytes:
+  ```
+  F0 43 20 7F 1C 0C [type] [num_hi7] [num_lo7] F7
+  ```
+  with request type mapping project `0→2`, sound `1→3`, element `2→4`, waveform `3→5`.
+- **Send header:** starts `F0 43 00 7F 1C` + two 7-bit length bytes + `0C` + type byte (`2..5`), ContentNumber as two 7-bit
+  bytes, `00 01 00 00`, sound/element/waveform count pairs, sample count as four 7-bit bytes, then each sample's XML
+  `<DataSize>` as four 7-bit bytes (28-bit). Header length is `0x1B + 4*sampleCount`; checksum is two's-complement modulo 128
+  over command/data bytes from the command byte through the sample-size table, followed by `F7`.
+- **Metadata:** XML is read with Windows XmlLite; filename rules map to `project.ext`, unnumbered `sound/element/waveform.ext`
+  for the current type, numbered `soundN/elementN/waveformN.ext` otherwise, and `sampleN.ext`. Metadata packets use sub-opcodes
+  such as `7`, `8`, `9` for ContentNumber/UUID/Name/Order/Tags/categories/waveform-number/keybank/DataSize.
+- **Sample PCM:** bytes are packed using standard MIDI 7-bit packing (one MSB byte + seven low-7-bit payload bytes, 7→8 expansion)
+  and sent in receipt-driven chunks of at most **3,000 encoded bytes** per packet (sub-opcode `0x0A`), with total chunk count,
+  chunk index, waveform number/keybank fields on the first chunk, modulo-128 checksum and `F7`.
+- **Receive path:** validates checksum/frame fields, writes project/sound/element/waveform/sample XML and binaries, decodes
+  7-bit-packed PCM back to raw bytes, and reconstructs `sampleN.xml` (`WaveformNumber`, `KeybankNumber`, `DataSize`). App-level
+  `UpdateReceived*` then assigns UUIDs/content numbers.
+- **Open details:** exact field-by-field offsets of native metadata frames, complete device content-attribute request/response
+  payloads, and `.Y3F` contents were not fully enumerated.
+
+## 6. What this corpus is useful for
 
 * Regression-testing a Y3S/sound parser against real-world variation (mono/stereo, `sound.bin` vs `element.bin`, expansion
   projects, XML fields).
 * Confirming which record bytes are populated in real packages versus the firmware parser's expectations.
 * Cross-checking the corrected **eight 143-byte element blocks** and envelope offsets in `10-Y3S-spec.md` §6.
-* Investigating how the app/importer assigns `+0x38` content handles and content numbers, which is still outside the Program
-  image.
+* Understanding app-side generation/import/transfer behavior and distinguishing app-template placeholders from device/project
+  outputs.
+* Investigating the remaining `+0x38` project-handle generator and content-number rewriting/device attribute behavior.

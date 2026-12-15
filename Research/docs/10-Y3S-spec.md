@@ -124,25 +124,25 @@ record (i.e. file offset `4 + 64k + offset`).
 | `+0x01` | u8 | key range high | `7F` | [FILES] / used by parser [STATIC] |
 | `+0x02` | u8 | velocity range low | `01` | [FILES] / used by parser [STATIC] |
 | `+0x03` | u8 | velocity range high | `7F` | [FILES] / used by parser [STATIC] |
-| `+0x04` | u8 | read and bit-inverted into zone field; semantics unresolved | `FF` | [STATIC] / [UNKNOWN] |
-| `+0x05` | u8 | split into bit 7 and 7-bit field; semantics unresolved | `40` / `00` | [STATIC] / [UNKNOWN] |
-| `+0x06` | u8 | not read by the standard parser | | [STATIC] |
-| `+0x07` | u8 | stored as a boolean (`!= 0`) | | [STATIC] |
+| `+0x04` | u8 | bit-inverted (`mvn`) into zone `+0x04`; no consumer found in traced voice setup; semantics unresolved | `FF` (user/exp); factory mostly `FF` plus 53 values `0xA2..0xFE` | [STATIC] / [PRESET/CORPUS] / [UNKNOWN] |
+| `+0x05` | u8 | split: bit 7 → zone `+0x05`; low 7 bits → zone `+0x06`. Low 7 bits are **pan-like**: `0x40` centre, `0x01` L, `0x7F` R in stereo pairs; bit 7 is 0 in all factory records | `40` | [STATIC-INFERRED] pan; bit 7 [UNKNOWN] |
+| `+0x06` | u8 | not read by standard parser; reserved/unused | `00` user; `FF` factory | [STATIC] / [PRESET/CORPUS] |
+| `+0x07` | u8 | boolean (`!=0`) → zone `+0x10`; if zero, `0x20079B34` sets bit 3 of element runtime flag `+0x21`; not loop switch; likely source/format flag | `0` user/exp; `1` factory | [STATIC] / [PRESET/CORPUS] / [UNKNOWN] |
 | `+0x08` | u8 | root key (MIDI note) | `3C` (60) | [FILES] factory single-cycle waves: pitch matches this byte |
 | `+0x09` | u8 | tuning offset relative to `0x40`; combined into root-note calculation | `40` | [STATIC] / [FILES] |
 | `+0x0A` | u8 | fine/tuning value; stored as `value << 1` | `40` | [STATIC] |
 | `+0x0B` | u8 | channels: 1 = mono, 2 = stereo | `01` / `02` | [FILES] (differs between mono and stereo patches) [STATIC] |
-| `+0x0C` | u8 | passed to descriptor/voice and driver callback as a stack argument; meaning unresolved | `00` | [STATIC] / [UNKNOWN] |
-| `+0x0D` | u8 | format/mode selector; value `2` selects the sample-manager/loop path | `02` | [STATIC] |
-| `+0x0E` | u8 | format/loop-mode selector; normal user/factory records use `05`; values `2..6` select parser branches | `05` | [STATIC] |
-| `+0x0F` | u8 | **loop switch** (1 = one-shot, 0 = loop) | `01` | **[HW]** / [STATIC] |
-| `+0x10` | u8 | descriptor/zone/voice field; semantics unresolved | `00` | [STATIC] / [UNKNOWN] |
-| `+0x11` | u8 | only read in the alternate `+0x0E == 4` branch | `00` | [STATIC] |
-| `+0x12` | u8 | descriptor/zone/voice field; low byte of value passed to driver callback | `00` | [STATIC] / [UNKNOWN] |
+| `+0x0C` | u8 | sub `+0x02` → voice `+0xDA`; passed as stack arg to driver callback `[driver+0x214]`; meaning unresolved | `0` user/exp; factory mostly 0 plus 23 values up to ~`0x7F` | [STATIC] / [PRESET/CORPUS] / [UNKNOWN] |
+| `+0x0D` | u8 | format/mode selector; value `2` selects sample-manager/loop path | `02` | [STATIC] |
+| `+0x0E` | u8 | branch selector (jump table at `0x202DCC10`): `5/6` standard, `4` alternate, `2/3` legacy; all user/corpus records are `5`; factory has `4` (15,058) and `5` (4,807) | `05` | [STATIC] / [PRESET/CORPUS] |
+| `+0x0F` | u8 | **loop switch** (1 = one-shot, 0 = loop; legacy `0x0E 2/3` forces 1 if transformed end is 0) | `01` | **[HW]** / [STATIC] |
+| `+0x10` | u8 | standard branch → voice `+0xCE`; likely source/format flag; setup may force 1 for very short zones (`end+1 <= 0x80`) | `0` user/exp; `1` factory | [STATIC] / [PRESET/CORPUS] / [UNKNOWN] |
+| `+0x11` | u8 | read only in mode `0x0E == 4`: sub `+0x1D` → voice `+0xD9` (high byte of signed 16-bit driver value); always 0 observed | `00` | [STATIC] / [PRESET/CORPUS] |
+| `+0x12` | u8 | sub `+0x1C` → voice `+0xD8`; `0x200681C8` loads `ldrsh [voice+0xD8]` and passes as `r3` to driver callback `[driver+0x214]`; part of signed 16-bit value with `+0xD9` | `0` user/exp; factory `0..126` (50 values) | [STATIC] / [PRESET/CORPUS] / [UNKNOWN] |
 | `+0x13` | u8 | **data-source selector:** `0` = factory, `1` = user | `01` | [STATIC] |
-| `+0x14` (u16) | 2 B | descriptor/zone/voice field in standard `+0x0E == 5/6` records; semantics unresolved | `00 00` | [STATIC] / [UNKNOWN] |
-| `+0x16`–`+0x21` | 6×u16 | only read in alternate `+0x0E == 4` branch | `00 00 FF FF` | [STATIC] / [UNKNOWN] |
-| `+0x22`–`+0x23` | 2 B | never read in the standard path | | [STATIC] |
+| `+0x14` (u16) | 2 B | standard `0x0E == 5/6`: sub `+0x2A` → voice `+0xDC`; always zero observed (reserved/padding/unknown) | `00 00` | [STATIC] / [PRESET/CORPUS] |
+| `+0x16`–`+0x21` | 6×u16 | alternate `0x0E == 4` branch only: `+0x16/+0x18/+0x1A/+0x1C/+0x1E` and `+0x20` → voice `+0xDC..+0xE6` in mode-4 setup `0x20079780`; DSP meaning unresolved; not used by standard user records | `00 00 FF FF` | [STATIC] / [UNKNOWN] |
+| `+0x22`–`+0x23` | 2 B | never read by parser/downstream; reserved sentinel/terminator | `FF FF` | [STATIC] / [PRESET/CORPUS] |
 | `+0x24` | u32 | sample rate in Hz | `44100` | [HW] 44.1 kHz; other rates untested on device; rate table [STATIC] |
 | `+0x28` | u32 | sample start offset: low nibble → descriptor, upper bits `>> 4` added to sample base | `0` | [STATIC] / [FILES] |
 | `+0x2C` | u32 | **loop start, in 16-sample blocks** | `0` | **[HW]** / [STATIC] |
@@ -190,6 +190,12 @@ In the 6,383 catalog sound packages of the local research corpus that contain sa
 and `+0x3C = 26464` even when the actual `sample*.bin` length was different**; their XML `<DataSize>` and file bytes carry the
 real length. Do not use `+0x3C` in catalog packages to derive sample length. See `11-content-catalog-and-app.md`.
 
+**App template explains the placeholder anomaly [APP/FILES]:** `ContentFileManager.CreateWaveform` copies
+`StreamingAssets/Waveform/waveform.bin` verbatim and never recalculates its records. The stock template is 132 bytes:
+`count=2`, both records `+0x13=1`, `+0x30=26463`, `+0x3C=26464`, with `+0x38=38704` (keybank 0) and `44900` (keybank 1).
+Accordingly most app-created catalog packages carry exactly these values, while project archives contain corrected
+file-derived lengths and different `+0x38` handles (source of the corrected project records remains open).
+
 ---
 
 ## 5. `sampleK.bin`
@@ -198,6 +204,9 @@ real length. Do not use `+0x3C` in catalog packages to derive sample length. See
 * The sample rate is not in the file; it comes from the record (`+0x24`).
 * Largest sample file seen: 573,520 bytes (about 6.5 s at 44.1 kHz; it included a 112-byte WAV header). Maximum length is unknown.
 * One file per keybank. `K` counts keybanks across the whole package (see section 8 for several waveforms).
+* **App naming/writing [APP]:** embedded-waveform files are `waveform0.*`; standalone waveform files are `waveform.*`.
+  Sample files use `sampleN.*`; `CreateSample` writes raw channel PCM from the supplied `WaveFile` without a WAV header.
+  `sampleN.xml` root `SampleData` contains only `WaveformNumber`, `KeybankNumber`, and `DataSize` (PCM byte length).
 * `sampleK.xml` binds the file to its waveform:
 
 ```xml
@@ -216,10 +225,12 @@ real length. Do not use `+0x3C` in catalog packages to derive sample length. See
 | Range | Contents | Tag |
 | --- | --- | --- |
 | `+0x00`–`+0x07` | `00 00 00 00 00 00 01 51` in every file seen | [UNKNOWN] |
-| `+0x08`–`+0x27` | **Name**: four 8-byte groups, each `00` followed by 7 ASCII characters, zero-padded | [FILES] 22 characters seen working |
-| `+0x28`–`+0x15B` | Common/part parameters (effects, controllers, etc.) | [UNKNOWN] not decoded |
-| `+0x15C`–`+0x5D3` | **Eight element blocks**, 143 bytes (`0x8F`) each, starting at `0x15C` (current layout) | [STATIC] see below |
-| `+0x5D4`–`+0x6FF` | Tail / unused bytes; observed mostly `00`/`FF` depending on the preset | [FILES] |
+| `+0x08`–`+0x3F` | **Name**: seven 8-byte groups, each `00` followed by up to 7 ASCII characters, zero-padded | [FILES] up to ~46 chars seen |
+| `+0x40`–`+0x6C` | zeros in AWM packages | [PRESET/CORPUS] |
+| `+0x6D`–`+0x15B` | Common/part parameters (category bytes at `+0x6D`/`+0x6E`; Sound Common and effects start around `+0x6F`) | [STATIC-INFERRED]/[PRESET/CORPUS] see below |
+| `+0x15C`–`+0x5D3` | **Eight element blocks**, 143 bytes (`0x8F`) each, starting at `0x15C` (current AWM layout) | [STATIC] see below |
+| `+0x5D4` | varying tail byte (`0x07` in catalog sound packages, `0x00` in presets, sometimes `0xFF`) | [PRESET/CORPUS] |
+| `+0x5D5`–`+0x6FF` | `FF` padding in catalog/AWM packages | [FILES] |
 
 Name example: `gamelan midhigh_edit01` is stored as `00 "gamelan"  00 " midhig"  00 "h_edit0"  00 "1"`.
 
@@ -236,12 +247,17 @@ The block bytes follow the SysEx `41 ep xx` address order for most fields, with 
 and some reserved fields omitted/reordered. The earlier pattern observations (`40 00 40 40 00 00 7F 01 7F` at `+0x0B..+0x13`
 and the envelope-velocity/key-follow sequence) still hold, but at the 143-byte stride.
 
-**Older/alternate layouts [FILES]:** expansion project archives show three variants (see section 13):
+**Dispatch on block type [STATIC]/[PRESET/CORPUS]:** the first element block's type byte is at `0x15C + 4` (`block+0x04`):
+`0x8B` = AWM/current sound layout, `0x89` = Sampler/older-style layout (also `element.bin`), `0x0E` = DX/FM. Do not assume
+every `sound.bin` uses stride 143.
 
-* **Older compact 141-byte layout:** eight blocks of `0x8D` (`141`) bytes starting at `0x15D` (data through `0x5C4`, long `FF`
-  starts at `0x5C5`). The wave u16 sits at `0x1E8 + 0x8D * k` (equivalently `block_base(k) + 0x8B`); unused element value is
-  `0x0000` rather than `0x0001`. 146 project sound files use this variant. The earlier notes' `0x1E8 + 141*k` wave position
-  was correct for this older layout; the mistake was describing it as seven blocks and using the wrong block base.
+**Older/alternate layouts [FILES/PRESET]:** expansion project archives show three variants (see section 13):
+
+* **Older compact 141-byte layout (block type `0x89`):** eight blocks of `0x8D` (`141`) bytes starting at `0x15C` (data through
+  `0x5C4`, long `FF` starts at `0x5C5`; block type bytes at `0x15C+0x8D*k+4` read `0x89`). The wave u16 is at
+  `0x1E8 + 0x8D * k`; for `k < 7` its high byte coincides with the next block's first byte (verified in project sound files, e.g.
+  waves `0x1FB, 0x1FA, …`); unused value is `0x0000`. 146 project sound files use this variant. Exact overlap packing still
+  needs hardware/tooling confirmation, but the wave-read formula is verified against source wave numbers.
 * **Short/alternate layout:** data ends around `0x1E3` then `0xFF`; no recognizable eight-element wave table. 26 project sound
   files use it (23 match catalog type-3 DX packages, 2 unmatched, 1 type-2); likely a DX/FM voice representation **[INFERRED]**.
 
@@ -250,17 +266,17 @@ and the envelope-velocity/key-follow sequence) still hold, but at the 143-byte s
 
 | Value | Meaning |
 | --- | --- |
-| `01 00` | element unused |
-| factory wave number, e.g. `8B 01` = 395 | preset waveform (Wave List number) |
-| **`ContentNumber − 8192`** of a package waveform, e.g. 8687 − 8192 = 495 = `EF 01` | user waveform shipped in this package |
+| `01 00` | element unused in current layout (`00 00` in older 141-byte layout) |
+| factory wave number N, e.g. `8B 01` = 395 | preset waveform (Wave List number); `block+0x06` Wave Select = `0` |
+| **`ContentNumber & 0x1FFF`** (i.e. `ContentNumber − 8192` when ≥ 8192) | user waveform shipped in package; `block+0x06` Wave Select = `1`; template ContentNumber `1260` stays `1260` (`0x04EC`) |
 
-* **An element is "on" only through this field [FILES].** In every device-made file, the only bytes that differ between a used
-  and an unused element are those two bytes. All other element parameters (note range 0–127, velocity 1–127, level,
-  envelope) are identical defaults. So "several samples at once from any note" = fill the first *N* blocks with *N* wave numbers.
-* How the stored u16 maps onto the SysEx fields Element Assign / Wave Select / Wave Number MSB/LSB is **not understood**: the u16 shares
-  its high byte with what the SysEx table calls Element Assign.
-* Factory and user references are **indistinguishable by bytes** (no flag in the block). The importer resolves them by
-  context (section 8).
+* **An element is "on" through the enable/wave fields.** In device-made files, the only bytes that differ between a used and
+  unused element are the wave field (and enable/assign at `block+0x05`); element parameters otherwise default. The stored u16
+  is the **plain numeric wave number**, not bit-packed with Element Assign: `block+0x05` is Element Assign (`41 ep00`, 1 for
+  active / 0 unused), `block+0x06` is Wave Select (`41 ep01`, 0 preset / 1 user), `block+0x07` is probable Element Group
+  (`41 ep02`), and SysEx `41 ep03/04` 12-bit wave number decodes to the same numeric value stored at `+0x8C`.
+* Factory and user wave numbers are separate fields from the `+0x06` selector in observed presets/packages, though the numeric
+  range can overlap (factory 1..2025 vs user references above/around it).
 
 ### Envelope [STATIC]
 
@@ -332,9 +348,168 @@ for the older 141-byte layout.
 | `+0x68` | `42 ep 23` | FEG Time Key Follow Center Note |
 
 Verified against default-like element blocks: `+0x58..+0x68` reads `00 00 40 40 50 80 FF FF FF 80 68 04 40 40 02 40 18`,
-matching the documented 42 ep FEG defaults. AEG levels appear to be stored directly as `0x00..0x7F`; PEG/FEG levels are
-compressed to one byte with `0x80` as a centre/zero and `0xFF` as an upper extreme. The exact signed scaling of those
-multi-byte level fields is still **[STATIC-INFERRED]**, not fully decoded.
+matching the documented 42 ep FEG defaults.
+
+**Level encoding rule [PRESET/CORPUS]:** for SysEx fields whose 2-byte range is MSB `00–01`, LSB `00–7F`, the element block
+stores the 8-bit value directly:
+
+```
+stored_byte = (MSB << 7) | LSB      # 0..255
+```
+
+Thus SysEx `01 00` → `0x80`, `01 7F` → `0xFF`, `01 20` → `0xA0`. AEG times/levels at `+0x21..+0x2E` are direct 7-bit values
+`0x00..0x7F` (AEG levels at `+0x26..+0x29` max `0x7F`). PEG/FEG level bytes (`PEG +0x44..+0x48`, `FEG +0x5D..+0x61`) are
+8-bit **signed-centred** values: `0x80` = 0/centre, `0xFF` = +127, `0x00` = −128. Documented display ranges imply nominal
+±4800 cent for PEG (≈37.5 cent/LSB) and ±9600 cent for FEG (≈75 cent/LSB) **[STATIC-INFERRED]**; the display scaling was not
+independently traced. No separate firmware conversion routine exists in the Program image because the portable files already
+store the combined byte and SysEx merely splits/recombines it.
+
+### Full element block map (143-byte layout) [STATIC]/[PRESET/CORPUS]
+
+Block offsets relative to `0x15C + 0x8F*k`. Entries marked likely/probable are inferred from default-pattern and parameter-table
+matching rather than an exhaustive firmware map.
+
+| Off | Field | Source/evidence |
+| --- | --- | --- |
+| `+0x00` | element/container flag (`0x08` for block 0 in AWM sound.bin; `0` other blocks/element.bin) | [UNKNOWN] |
+| `+0x01..+0x03` | reserved zero in AWM | [PRESET/CORPUS] |
+| `+0x04` | element format/type tag: `0x8B` AWM sound, `0x89` Sampler/old-style, `0x0E` DX/FM | [PRESET/CORPUS] |
+| `+0x05` | Element Assign / enable (`41 ep00`): 1 active, 0 unused | [STATIC-INFERRED] |
+| `+0x06` | Wave Select (`41 ep01`): 0 factory/preset, 1 user | [PRESET/CORPUS] |
+| `+0x07` | probable Element Group Number (`41 ep02`) | [STATIC-INFERRED] |
+| `+0x08` | constant flag `0x01` in sound/element | [UNKNOWN] |
+| `+0x09` | container/source flag (`1` AWM sound, `0` element.bin) | [UNKNOWN] |
+| `+0x0A` | probable Trigger/Gate Mode (`41 ep08`) | [STATIC-INFERRED] |
+| `+0x0B` | Pan (`41 ep0B`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x0C` | Random Pan Depth (`41 ep0C`, default 0) | [PRESET/CORPUS] |
+| `+0x0D` | Alternate Pan Depth (`41 ep0D`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x0E` | Scaling Pan Depth (`41 ep0E`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x0F` | XA Control (`41 ep0F`, 0..7) | [PRESET/CORPUS] |
+| `+0x10` | Note Limit Low (`41 ep10`, default 0) | [PRESET/CORPUS] |
+| `+0x11` | Note Limit High (`41 ep11`, default `0x7F`) | [PRESET/CORPUS] |
+| `+0x12` | Velocity Limit Low (`41 ep12`, default 1) | [PRESET/CORPUS] |
+| `+0x13` | Velocity Limit High (`41 ep13`, default `0x7F`) | [PRESET/CORPUS] |
+| `+0x14` | Velocity Cross Fade (`41 ep14`, default 0) | [PRESET/CORPUS] |
+| `+0x15` | Key On Delay (`41 ep15`) | [PRESET/CORPUS] |
+| `+0x16` | Key On Delay Tempo Sync (`41 ep16`) | [PRESET/CORPUS] |
+| `+0x17..+0x18` | unknown constants `7F 7F` in AWM | [UNKNOWN] |
+| `+0x19` | Insertion Effect Switch (`41 ep18`, default 1) | [PRESET/CORPUS] |
+| `+0x1A` | Output Select (`41 ep19`, default 0) | [PRESET/CORPUS] |
+| `+0x1B` | Key On Delay Tempo (`41 ep2B`, default `0x0B`) | [PRESET/CORPUS] |
+| `+0x1C` | Half Damper Switch (`41 ep2C`) | [PRESET/CORPUS] |
+| `+0x1D` | Element Level (`41 ep2E`; template `0x7F`) | [PRESET/CORPUS] |
+| `+0x1E` | Level Velocity Sensitivity (`41 ep2F`, default `0x54`) | [PRESET/CORPUS] |
+| `+0x1F` | Level Velocity Offset (`41 ep30`, default 0) | [PRESET/CORPUS] |
+| `+0x20` | Level Sens Key Curve (`41 ep31`, default 3) | [PRESET/CORPUS] |
+| `+0x21..+0x2E` | AEG times/levels/velocity/key-follow (`41 ep33..40` + `ep4E` reordered) | [STATIC] confirmed |
+| `+0x2F..+0x32` | Level Scaling Breakpoints 1..4 (`41 ep41..44`, default `24 30 3C 48`) | [PRESET/CORPUS] |
+| `+0x33..+0x36` | Level Scaling Offsets 1..4 (`41 ep45..4C`, compressed, default `0x80`) | [PRESET/CORPUS] |
+| `+0x37` | Level Key Follow Sensitivity (`41 ep4D`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x38` | Coarse Tune (`41 ep4F`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x39` | Fine Tune (`41 ep50`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x3A` | Pitch Velocity Sensitivity (`41 ep51`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x3B` | Random Pitch Depth (`41 ep53`, default 0) | [PRESET/CORPUS] |
+| `+0x3C` | Pitch Key Follow Sensitivity (`41 ep54`, default `0x60`) | [PRESET/CORPUS] |
+| `+0x3D` | Pitch Key Follow Center Note (`41 ep55`, default `0x3C`) | [PRESET/CORPUS] |
+| `+0x3E` | Pitch Fine Scaling Sensitivity (`41 ep56`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x3F..+0x4F` | PEG times, levels, depth, velocity/key-follow (`41 ep57..6C`) | [STATIC] confirmed |
+| `+0x50` | Filter Type (`42 ep00`, default 4) | [PRESET/CORPUS] |
+| `+0x51` | Filter Cutoff (`42 ep01/02`, compressed, default `0xA0`) | [PRESET/CORPUS] |
+| `+0x52` | Cutoff Velocity Sensitivity (`42 ep03`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x53` | Filter Resonance/Width (`42 ep05`, default 0) | [PRESET/CORPUS] |
+| `+0x54` | Resonance Velocity Sensitivity (`42 ep06`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x55` | HPF Cutoff (`42 ep07/08`, compressed, default 0) | [PRESET/CORPUS] |
+| `+0x56` | Distance (`42 ep0A/0B`, compressed, default `0x80`) | [PRESET/CORPUS] |
+| `+0x57` | Filter Gain (`42 ep0C/0D`, compressed, default `0xE6`) | [PRESET/CORPUS] |
+| `+0x58..+0x68` | FEG fields (`42 ep0E..23`) | [STATIC] confirmed |
+| `+0x69..+0x6C` | Filter Cutoff Scaling Breakpoints 1..4 (`42 ep24..27`, default `24 30 3C 48`) | [PRESET/CORPUS] |
+| `+0x6D..+0x70` | Filter Cutoff Scaling Offsets 1..4 (`42 ep28..2F`, compressed, default `0x80`) | [PRESET/CORPUS] |
+| `+0x71` | Filter Cutoff Key Follow Sensitivity (`42 ep30`, default `0x4A`) | [PRESET/CORPUS] |
+| `+0x72` | HPF Cutoff Key Follow Sensitivity (`42 ep31`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x73` | EQ Type (`42 ep32`, default 0) | [PRESET/CORPUS] |
+| `+0x74` | EQ Q (`42 ep33`, default 0) | [PRESET/CORPUS] |
+| `+0x75` | EQ1 Frequency (`42 ep34/35`, compressed, default `0x36`) | [PRESET/CORPUS] |
+| `+0x76` | EQ1 Gain (`42 ep36`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x77` | EQ2 Frequency (`42 ep37/38`, compressed, default `0xE7`) | [PRESET/CORPUS] |
+| `+0x78` | EQ2 Gain (`42 ep39`, default `0x40`) | [PRESET/CORPUS] |
+| `+0x79` | LFO Wave (`42 ep3A`, default 1) | [PRESET/CORPUS] |
+| `+0x7A` | LFO Key On Sync (`42 ep3B`, default 1) | [PRESET/CORPUS] |
+| `+0x7B` | LFO Key On Delay (`42 ep3C`, default 0) | [PRESET/CORPUS] |
+| `+0x7C` | LFO Speed (`42 ep3D`, default `0x26`) | [PRESET/CORPUS] |
+| `+0x7D..+0x80` | LFO AMod / PMod / FMod / Fade In (`42 ep3E..41`) | [PRESET/CORPUS] |
+| `+0x81` | Common LFO Phase Offset (`42 ep43`, default 0) | [PRESET/CORPUS] |
+| `+0x82..+0x84` | probable per-box enable/switch bytes (mostly `01`) | [STATIC-INFERRED] |
+| `+0x85..+0x87` | Common LFO Box1/2/3 Depth Ratio (`42 ep44..46`, default `0x7F`) | [PRESET/CORPUS] |
+| `+0x88..+0x8B` | reserved zero in AWM | [PRESET/CORPUS] |
+| `+0x8C` (u16) | Wave Number (see above) | [PRESET/CORPUS] |
+| `+0x8E` | trailing `0x00` in current 143-byte blocks | [PRESET/CORPUS] |
+
+### Sampler `element.bin` / `element.xml` [APP/FILES]
+
+Sampler packages (catalog type 4) use `element.bin`/`element.xml` instead of `sound.bin`/`sound.xml`:
+
+| Aspect | `sound.bin` | `element.bin` |
+| --- | --- | --- |
+| Size | 1,792 bytes | **512 bytes** |
+| Template source | `StreamingAssets/Sound/sound.bin` | `StreamingAssets/Element/element.bin` |
+| Name field | 7-bit encoded, 100 bytes at offset `0x08` | 7-bit encoded, 95-byte field at offset `0x04` |
+| Name writer/truncation | up to 87 chars, 100-byte encoding | up to 77 chars, 95-byte encoding |
+| Name reader quirk | copies 100 bytes, decodes size 100 | copies 88 bytes at `0x04` but decodes only `0x4D` (77) bytes (≈67 ASCII chars), then truncates to 77 chars |
+| Category bytes | at file offsets `0x6D` / `0x6E` | none |
+| Wave reference | first element wave field at `0x1E8` | single wave field **u16 at `0x100`** |
+| XML root / parser | `<SoundData>`: ContentData + MainCategory/SubCategory/Type/Favorite | `<ElementData>`: ContentData + SubCategory/Favorite only; **ignores MainCategory/Type** |
+
+The element XML reader leaving `MainCategory=0` makes `ElementData.IsPreset` (`MainCategory == 0`) true for elements loaded
+through that ctor even if the XML contains a MainCategory/Type; writer output and reader defaults are asymmetric. Hardware/UI
+effect is not runtime-verified.
+
+**`element.bin` 512-byte layout [PRESET/CORPUS] (all 1,424 catalog files are 512 bytes):**
+
+| Range | Contents |
+| --- | --- |
+| `+0x000..+0x003` | constant header/tag `00 00 00 71` |
+| `+0x004..+0x03B` | name: 7 × 8-byte groups (same `00`+7-ASCII encoding as `sound.bin`) |
+| `+0x03C..+0x06C` | zeros/reserved (rare bytes at `+0x69..+0x6A` in 3 files) |
+| `+0x06D..+0x073` | opaque 7-byte header; default `FF FF FF 00 50 AC 00` in 1,380/1,424 files (44 variants; semantics unresolved) |
+| `+0x074..+0x101` | **one element block** using the same relative field offsets as a `sound.bin` element block (type byte at file `0x78` = `0x89`; wave u16 at file **`0x100`**) |
+| `+0x102..+0x1FF` | `FF` padding (element block logical bytes 0..0x8D; block `+0x8E` is padding `FF`) |
+
+The single element block has type byte `0x89`, block `+0x00 = 0x00`, and differs in flag bytes `+0x09`/`+0x0A` from typical
+AWM `sound.bin` blocks (`00`/`00` vs `01`/`00–01`). There is no sound-common area or 8-element wrapper.
+
+### Common Sound area mappings [STATIC-INFERRED]/[PRESET/CORPUS]
+
+Common/part fields in `sound.bin` begin around `+0x6D` (not `+0x28`); `+0x6D`/`+0x6E` are Sound category bytes used by the app.
+The following SysEx (`31 1p`, `31 4p`, etc.) mappings are inferred from defaults/reference tables and useful for editors;
+effects/insertion `+0xC4..+0x13A` and ARP tail `+0x144..+0x15B` are only partially audited.
+
+| Offset | Field | Notes |
+| ---: | --- | --- |
+| `+0x6F..+0x74` | `31 1p00..05`: AEG Decay/Release Offset, Carrier Attack/Decay Offset, Mod Amount Offset, Freq Ratio Offset, Feedback Offset | all default `0x40` |
+| `+0x78` | `31 1p10` Pitch Bend Range Upper | default `0x42` |
+| `+0x79` | `31 1p11` Pitch Bend Range Lower | default `0x3E` |
+| `+0x7A/+0x7B` | `31 1p12/13` Velocity Sense Depth/Offset | default `0x40` |
+| `+0x7C` | `31 1p14` **Volume** | default `0x64` |
+| `+0x7D` | `31 1p15` **Pan** | default `0x40` |
+| `+0x7E` | `31 1p17` Detune, nibble-packed `(MSB<<4)\|LSB` | inferred |
+| `+0x7F` | `31 1p19` Reverb Send | |
+| `+0x80` | `31 1p1A` Variation Send | |
+| `+0x81` | `31 1p1B` Dry Level | default `0x7F` |
+| `+0x82` | `31 1p1C` **Note Shift** | default `0x40` |
+| `+0x83` | `31 1p1E` Portamento Switch | default 0 |
+| `+0x84` | `31 1p1F` Portamento Time | default `0x40` |
+| `+0x85` | `31 1p20` Portamento Mode | default 1 |
+| `+0x86` | `31 1p21` Portamento Time Mode | range 0..3, default 0 |
+| `+0x87` | probable `31 1p23` **Mono/Poly Mode** | range 0..2, default 1 |
+| `+0x88` | probable `31 1p0D` **Trigger/Gate Mode** (reordered) | range 0..2; factory synth 2, drums/imported samples 0 |
+| `+0x89` | `31 1p2B` Element Pan on/off | default 1 |
+| `+0x8A..+0x8D` | `31 1p2C..2F` **Common AEG Attack/Decay/Sustain/Release** | |
+| `+0x8E..+0x92` | `31 1p30..34` **Common FEG Attack/Decay/Sustain/Release/Depth** | |
+| `+0x93/+0x94` | `31 1p36/37` **Common Filter Cutoff / Resonance** | |
+| `+0x95..+0x9B` | `31 1p39..43` 3-band EQ low/mid/high freq/gain/Q | frequencies compressed 8-bit |
+| `+0xA0..+0xC3` | Common LFO (`31 4p`) | probable mapping: Phase `+A0`, Wave `+A1`, Speed `+A2`, Tempo Speed `+A3`, Tempo Sync `+A4`, Delay `+A5`, Fade In `+A6`, Hold `+A7`, Fade Out `+A8`, Key On Reset `+A9`, Play Mode `+AA`, Box1 Dest/Depth `+AB/AC`, Box2 `+AD/AE`, Box3 `+AF/B0`, User Wave Total Step `+B1`, Slope `+B2`, Step1..16 `+B3..+C2`, Random Speed Depth `+C3` |
+| `+0x13B..+0x143` | `31 1p45..4F` 2-band EQ block | defaults match `03 66 40 01 04 90 40 01 40` |
+| `+0x144..+0x15B` | probable ARP (`31 5p`) tail | partially unresolved |
 
 ---
 
@@ -369,25 +544,102 @@ and `encoding="UTF-8"`.
 Values seen: sound ContentNumbers 4248, 4263, 4264; waveform ContentNumbers 8687, 8721. Sound UUIDs share a `3f7c3882-` prefix;
 waveform UUIDs look like random v4 UUIDs.
 
+**App XML parsing/defaults [APP]:**
+
+- `ContentData(XElement)`: `ContentNumber` UInt16 default `0`; missing `UUID` → `Guid.NewGuid()`, else `Guid.Parse`; `Order`
+  UInt32 default `0`; missing `Name` → `""`; missing `Tag1`/`Tag2` → `null`; `Commercial` true only when string equals `"true"`
+  case-insensitively (default false).
+- `SoundData`: parses `MainCategory`, `SubCategory`, `Type`, `Favorite`; `IsPreset = ContentNumber < 4096`.
+- `WaveformData`: parses `MainCategory` (default **3** when absent), `SubCategory`, `Favorite`; `IsPreset = ContentNumber < 8192`.
+- `ElementData`: parses **only** `SubCategory` and `Favorite`; `MainCategory` and `Type` remain CLR defaults (`0`), so
+  `IsPreset = (MainCategory == 0)` is true when loaded through this ctor. Writer-serialized XML may still contain
+  `<MainCategory>`/`<Type>` (reader/writer asymmetry).
+- `ProjectData` is deserialized via `XmlSerializer.Deserialize` in `ProjectManagementPresenter.DeserializeProjectData`.
+
+**File extensions [APP]:** `.Y3P` = project zip (flat root); `.Y3S` = single sound/element backup; `.Y3F` = full user-content
+backup. Project export uses `ZipFile.CreateFromDirectory` on the project directory (contents at zip root); import extracts to
+`Projects/tmp`, deserializes `project.xml`, then moves to `Projects/<project UUID>`.
+
 ---
 
 ## 8. Numbering and import behaviour
 
-* The wave reference inside `sound.bin` equals the waveform's `ContentNumber − 8192`. Both numbers have to agree inside the package
-  (gamelan: 8687 / 495; flight: 8721 / 529) **[FILES]**.
+* The wave reference inside `sound.bin` / `element.bin` equals the waveform's `ContentNumber & 0x1FFF` (i.e. `ContentNumber − 8192`
+  for user ContentNumbers ≥ 8192; the template ContentNumber `1260` stays `1260`), with block `+0x06` Wave Select = `1`. Both numbers
+  have to agree inside the package (gamelan: 8687 / 495; flight: 8721 / 529) **[FILES]**. Factory refs store the factory wave number
+  directly with Wave Select `0` **[PRESET/CORPUS]**.
 * The device (or the app) assigns its own numbers on import: patches with identical UUIDs and clashing content numbers imported
-  without collisions **[HW]**. seqtrak-docs notes a "SendingProjectPreprocessor" that rewrites content numbers inside binaries
-  to match the target's inventory; it fits the behaviour but is not verified here.
+  without collisions **[HW]**.
 * The samples belonging to a waveform are found through `sampleK.xml` (`WaveformNumber` + `KeybankNumber`).
+
+### App creation defaults [APP/FILES]
+
+`ContentFileManager` creates new content from stock templates and fixed placeholder numbers:
+
+| Object | Creation method | Fixed values |
+| --- | --- | --- |
+| Sound | `CreateSound` | `SoundData.ContentNumber = 4096` (`0x1000`); embedded waveform ContentNumber `1260` (`0x4EC`); copies `StreamingAssets/Sound/sound.bin`; writes name via 100-byte 7-bit field |
+| Element | `CreateElement` | `ElementData.ContentNumber = 512` (`0x200`); embedded waveform ContentNumber `1260`; copies `StreamingAssets/Element/element.bin`; writes name via 95-byte 7-bit field |
+| Waveform | `CreateWaveform` | standalone ContentNumber `8192` (`0x2000`); copies `StreamingAssets/Waveform/waveform.bin` verbatim; embedded files `waveform0.*`, standalone `waveform.*` |
+| Sample | `CreateSample` | writes `sampleN.xml` (`WaveformNumber`, `KeybankNumber`, `DataSize`) and raw `sampleN.bin` from channel PCM |
+
+These exactly match the common catalog placeholders (sound 4096, element 512, waveform 1260) and the stock waveform-record
+values `+0x30=26463` / `+0x3C=26464` / `+0x38=38704,44900` (§4). The stock `sound.bin`/`element.bin` templates already contain
+waveform reference `1260` at sound `+0x1E8` and element `+0x100`.
+
+### App import/receive/export handling [APP]
+
+- `ContentFileImportModel.DeserializeY3SToContentData` extracts a `.Y3S` zip to `persistentDataPath/tmp`, requires one inner
+  subdirectory, looks for `sound.xml` or `element.xml`, reads the display name from `sound.bin` offset `0x08` (100-byte 7-bit field)
+  or `element.bin` offset `0x04` (95-byte field), and reads Sound category bytes from `sound.bin` offsets `0x6D`/`0x6E`.
+- `SoundDataImportModel.LoadSoundData` / `ElementDataImportModel.LoadElementData` copy content into app content directories,
+  then transmit via `ContentDataTransfer.SendSound`/`SendElement`. `GetSoundInfo`/`GetElementInfo` count `waveform*.xml` and
+  `sample*.xml` files in the directory.
+- `ContentFileManager.UpdateReceivedSound` / `UpdateReceivedElement` / `UpdateReceivedWaveform`: look for the zero-UUID directory
+  first, otherwise scan XMLs for a matching `<ContentNumber>`; move the directory to `<root>/<received UUID>` and rewrite `<UUID>`.
+  `UpdateReceivedWaveform` also forces `<MainCategory>3`. `UpdateReceivedProject` rewrites project UUID/name/CompatibleVersion/
+  CreatedDate and assigns new UUIDs to received element XMLs whose ContentNumber is `> 1479` (`0x5C7`).
+- **Duplicate UUID fix before bulk export:** `SoundDataExportModel.ReplaceDuplicateUuids` selects user sounds with
+  `ContentNumber >= 4096` and `SubCategory != 15` (Favorite); `ElementDataExportModel` selects `!ElementData.IsPreset`. Grouping
+  by UUID, the first item keeps the UUID and each later duplicate gets a new `Guid`, logged and sent to the device with an
+  attribute-UUID message followed by a 10 ms delay.
+
+### `SendingProjectPreprocessor` — confirmed [APP]
+
+During project send (`MIDI.ProjectSender.SendProjectTask`), the app queries device sound/element attribute dictionaries and
+preprocesses a flat workspace (`Projects/Tmp`) before native transfer:
+
+1. Copies project files flat to workspace; `DeleteElement8` removes the Element 8 sample chain referenced by
+   `<Element8SampleNumber>`.
+2. `ReplaceUserContentNumber`:
+   - User sound chains (`ContentNumber > 0xFFF`) are renumbered starting at **`0x1800`**, rewriting sound XML
+     `<ContentNumber>` and matching `project.xml` `<PartNN>SoundNumber` tags (and drum-kit table nibbles in `project.bin`).
+   - User element chains (`ContentNumber > 0x1FF`) are renumbered starting at **`0x600`**, rewriting element XML and
+     `<ElementN>SampleNumber` tags.
+3. `DeleteWorkSpaceFilesFromUuidList`: compares workspace chain UUIDs with device attribute maps. If a chain UUID already exists
+   on the device, project references are remapped to the device's existing ContentNumber and the redundant local chain is deleted.
+   Waveform numbers are read from `sound.bin` offset **`0x1E8`** (u16 LE) or `element.bin` offset **`0x100`** (u16 LE); failure
+   returns `0xFFFF` and deletes the chain directory.
+4. `project.bin` patching (`UpdateProjectData`, u16 LE writes):
+   - embedded sound-slot waveform field: **`0x0F50 + slot * 0x5C5`** (= slot base `0x0D68 + slot*0x5C5` + sound field `0x1E8`),
+     applied for matched part indices `< 9`;
+   - separate element waveform table: **`0x4520 + elementIndex * 0x8D`** for matched element indices `< 7`;
+   - drum-kit nibble table: **`0x25E + partIndex * 0xF9 + elementIndex * 0x1C`**, four bytes each storing one nibble as
+     `nibble + 0x24` (little-endian nibble order); associated sound-slot drum-element wave fields at
+     `0x0F50 + trackIndex*0x5C5 + drumElementIndex*0x8D`. Finding drum-kit refs scans project sequence data obtained via
+     7-bit-encode / skip `0x5B6F` / decode.
+5. Sequential renames: content files matching `sound`/`element`/`waveform`/`sample` are grouped by stem with digits removed and
+   renamed `<stem><0..n-1>.<ext>`; sound/element XML `<Order>` is set to `0`.
 
 ### Several waveforms in one Sound **[INFERRED, untested]**
 
-Nothing in the files seen shows more than one waveform. The consistent extension is:
+The app counts `waveform*.xml` and `sample*.xml`, and project sounds contain multiple active elements, but no corpus sound
+references more than one bundled local waveform. The consistent extension is:
 
 * `waveform0.bin`, `waveform1.bin`, … each with its own `ContentNumber` (consecutive numbers work as a guess);
 * sample files numbered with one running counter over all keybanks (`sample0`, `sample1`, …) in waveform order, each with its
   `WaveformNumber`/`KeybankNumber` in its XML;
-* element *k* wave field = `ContentNumber_k − 8192`; the remaining elements `01 00`.
+* element *k* wave field = `ContentNumber_k & 0x1FFF` with block `+0x06` Wave Select = `1`; unused elements use `01 00` (current layout).
 
 If an import fails, the sample-file naming is the first thing to check.
 
@@ -444,22 +696,30 @@ Static session-5 findings added to the earlier layout work:
 
 1. **Loop end:** static code shows the playback end comes from `+0x30` and `+0x3C` is never read (§4). Audible confirmation of shortening
    `+0x30` (tests E and F) is still pending.
-2. **`+0x38`:** resolved as a **user content/sample lookup handle**, not a checksum (§4, §11). What remains open is the exact generator /
-   storage table on the importer side, and whether an arbitrary/incorrect handle is rejected on import.
+2. **`+0x38`:** resolved as a **user content/sample lookup handle**, not a checksum (§4, §11). App-created catalog packages use fixed
+   stock-template handles `38704`/`44900` because `CreateWaveform` copies the template verbatim; project archives carry varied handles
+   and corrected lengths from a different generation/export path. What remains open is the generator for those corrected values,
+   the device/storage table mapping, and whether an arbitrary handle is rejected on import.
 3. **Several waveforms** in one Sound: sample file naming and the corrected **eight element blocks** (§6). The old 141-byte/7-element
-   model was wrong; 141-byte blocks do exist as an **older eight-block variant**. Whether the importer accepts multiple local waveform
-   files in one Sound is still untested (project sounds show multiple active elements, mostly factory refs, but no sound in the
-   project corpus references more than one bundled local waveform).
-4. **Envelope bytes:** AEG/PEG/FEG offsets are mapped for the current 143-byte layout (§6, [STATIC]); exact signed scaling of
-   compressed PEG/FEG levels remains inferred, and relative offsets for the older 141-byte layout need separate verification.
-5. **Semantics of remaining keybank fields:** `+0x04`, `+0x05`, `+0x07`, `+0x0C`, `+0x10`, `+0x11`, `+0x12`, `+0x14`, `+0x22/+0x23`, and the
-   alternate `+0x0E == 4` branch fields are read but not yet semantically named.
+   model was wrong; 141-byte blocks do exist as an **older eight-block variant** (block type `0x89`). Whether the importer accepts
+   multiple local waveform files in one Sound is still untested (project sounds show multiple active elements, mostly factory refs, but
+   no sound in the project corpus references more than one bundled local waveform).
+4. **Envelope bytes:** AEG/PEG/FEG offsets are mapped for the current 143-byte layout (§6, [STATIC]); the one-byte packing rule
+   `(MSB<<7)|LSB` and signed-centred PEG/FEG level interpretation are resolved [PRESET/CORPUS]. Hardware audible validation and
+   relative offsets for the older 141-byte layout still need confirmation.
+5. **Remaining keybank field semantics:** bit 7 of `+0x05`; exact source/format flag meanings of `+0x07`/`+0x10`; `+0x04`; driver
+   meaning of `+0x0C`/`+0x12`/mode-4 fields `+0x11/+0x16..+0x21`; `+0x14` is always zero observed, `+0x22/+0x23` are never read
+   (`0xFFFF` sentinel). Downstream driver callback meaning is the main blocker.
 6. **Limits:** maximum sample length, accepted sample rates beyond 44.1 kHz, maximum samples per package. The static rate table lists
    accepted rate values (`44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`), but device behavior
    for non-44.1 kHz data is untested.
-7. **Stored element head:** how the wave u16 relates to Element Assign / Wave Select / Wave Number remains unresolved.
-8. **Import/storage layer:** Y3S/XML/ZIP import and the assignment of `+0x38` / `+0x2C` / `+0x30` are not in the Program image; they live
-   in the app/device storage layer.
+7. **Stored element head:** **resolved [PRESET/CORPUS]:** the wave u16 is the plain numeric wave number, separate from Element
+   Assign (`block+0x05`), Wave Select (`block+0x06`) and probable Group (`block+0x07`); user ref = `ContentNumber & 0x1FFF`.
+   What remains open is hardware confirmation for unusual combinations.
+8. **App import/storage layer:** app-side creation, Y3S/XML/ZIP import, received-content updates, duplicate-UUID fixing and
+   `SendingProjectPreprocessor` are mapped (§8; `11-content-catalog-and-app.md` §4/§5). Remaining app/device gaps: generator of
+   corrected project waveform records (`+0x30/+0x3C/+0x38`), device content-attribute request/response payloads, exact native
+   metadata-frame field offsets, `.Y3F` contents, and hardware impact of element XML/name quirks.
 9. **`.Y3P` project format (§13):** meaning of the post-name header region (`0x04..0x5F` in older serializers), fixed project settings
    block `0x60..0xD67` (tempo at `0x69` is inferred), and the arrangement/pattern region `0x4E00..0x10D000` are undecoded.
 10. **Project sound-layout variants:** cause of old 141-byte vs current 143-byte element-block variants and the `project.bin` slot
@@ -468,6 +728,12 @@ Static session-5 findings added to the earlier layout work:
     factory/external installed content); resolution rules are unknown.
 12. **Minimal project generation:** whether hardware accepts a template-preserved project with edited name/tempo/slots, and whether
     a valid pattern/arrangement region is required.
+13. **App-side quirks:** verify effect of `ElementData(XElement)` ignoring `<MainCategory>`/`<Type>`, the element name reader
+    decoding only `0x4D` bytes (≈67 ASCII chars) after writing up to 77, `.Y3F` full-backup contents, and native metadata-frame
+    field layouts / device content-attribute request-response semantics.
+14. **Type-`0x89` 141-byte project layout:** the overlapping wave-u16/next-block-byte packing observed in expansion project
+    `soundN.bin` files needs confirmation with edited projects/tools and hardware playback before relying on it; dispatch on
+    block type (`0x8B` = 143-byte stride, `0x89` = 141-byte stride observed).
 
 ---
 
@@ -477,8 +743,10 @@ In the gamelan record it is `0x4EAC` (20140); in the two channels of a stereo pa
 bit between channels, so it was never a smooth statistic. Candidates ruled out on the raw 16-bit PCM: sum of int16 or bytes mod 65536, XOR of
 16-bit words, CRC-16 (CCITT, ARC/ANSI, Kermit and similar variants, with common init/xor values), CRC-32 low/high half, Adler-32 low/high half,
 peak, RMS, mean magnitude, sum of squares. Static analysis explains why: for user records (`+0x13 == 1`), the **low 16 bits are a
-content/sample lookup handle** passed to `0x202DCB2C` → `0x2027F890`; the high 16 bits are discarded. Generation of that handle was not
-found in the Program image. In firmware records `+0x38` is `FFFFFFFF`.
+content/sample lookup handle** passed to `0x202DCB2C` → `0x2027F890`; the high 16 bits are discarded. App static analysis adds that
+ordinary app-created catalog packages copy the stock template handles `38704`/`44900` unchanged; project archive records have varied
+handles and corrected lengths from an unidentified generation path. Generation of the handle was not found in the Program image.
+In firmware records `+0x38` is `FFFFFFFF`.
 
 ---
 
@@ -546,8 +814,9 @@ blocks); whether this is a serializer conversion or stale voice data is **[UNKNO
 
 - Sound files inside projects use the three layout variants described in section 6: old/compact 141-byte (146 sounds), current
   143-byte (247), short/DX-like (~`0x1E3`, 26).
-- Project-local wave references follow the same rule: **wave XML ContentNumber − 8192** at the element wave field (verified for
-  334 refs across 212+ sounds). 595 refs are in `1..8191`, likely factory/external wave numbers.
+- Project-local wave references follow the same rule: **wave XML ContentNumber & 0x1FFF** at the element wave field, with block
+  Wave Select `+0x06 = 1` (verified for 334 refs across 212+ sounds; all local ContentNumbers ≥ 8192 so equal to `CN−8192`). 595 refs
+  are in `1..8191` with Wave Select `0`, likely factory/external wave numbers.
 - All 569 project waveform files: **533 stereo** (`count=2`, 132 bytes, `+0x0B=02`) and **36 mono** (`count=1`, 68 bytes,
   `+0x0B=01`); 1,102 total keybanks/samples. Sample numbering runs in `(waveformN index, keybank)` order in all 40 packs;
   `sampleK.xml` ContentNumber/keybank/DataSize links are complete and consistent.
@@ -579,6 +848,12 @@ Template editing is feasible while preserving a valid project layout:
 - For custom packages: waveform ContentNumber ≥ 8192, sound element wave field = ContentNumber − 8192, sample XML
   `WaveformNumber` = waveform ContentNumber, sample numbering in `(waveform index, keybank)` order, and `+0x30 = DataSize/2−1`,
   `+0x3C = DataSize/2` for project-style records.
+- App-side project send preprocessing is confirmed (§8): it deletes Element 8, renumbers user sounds from `0x1800` and elements
+  from `0x600`, remaps/deletes chains already present on the device, patches `project.bin` sound-slot waveform fields
+  (`0x0F50 + slot*0x5C5`), element waveform table (`0x4520 + idx*0x8D`) and drum-kit nibble table
+  (`0x25E + part*0xF9 + elem*0x1C`), sequentially renames files, and zeroes sound/element `<Order>`.
+- PC `.Y3P` export simply zips the flat project directory via `ZipFile.CreateFromDirectory`; import extracts to `Projects/tmp`,
+  deserializes `project.xml`, and moves to `Projects/<project UUID>`.
 - Building a project completely from scratch is not yet validated: the header region, full settings block, pattern schema,
   element-slot semantics, `+0x38` derivation, external reference resolution, layout-variant selection, and DX short format remain
   unknown. Safest path is template editing plus hardware testing.

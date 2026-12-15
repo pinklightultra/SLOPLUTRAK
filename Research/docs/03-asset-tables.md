@@ -11,8 +11,9 @@
 - Record header: `00 00 00 00 00 00 01 51` then the name, null-separated across short fixed fields (e.g. `"Soprano\0 Sax \0"`).
 - A multi-element (AWM) voice uses **eight 143-byte (`0x8F`) element blocks** starting at `0x15C`; each block's wave u16 is at
   `block + 0x8C` (`0x1E8 + 0x8F * k`). For preset 1590, the used elements reference wave **395**. The earlier "roughly 140-byte
-  intervals / seven elements" reading was a by-product of the off-by-one and is superseded; see `10-Y3S-spec.md` §6 for the
-  corrected geometry and mapped AEG/PEG/FEG offsets [STATIC].
+  intervals / seven elements" reading was a by-product of the off-by-one and is superseded; older project sound files with element
+  block type `0x89` instead use eight 141-byte (`0x8D`) blocks with wave u16 at `0x1E8 + 0x8D*k`. See `10-Y3S-spec.md` §6 for the
+  corrected geometry, full block map, and mapped AEG/PEG/FEG offsets [STATIC]/[PRESET/CORPUS].
 
 ## 7. Waveform table
 

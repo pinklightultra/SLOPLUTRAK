@@ -6,56 +6,66 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
 
 ### What changed in this pass
 
-- **Corrected `sound.bin` geometry (`10-Y3S-spec.md` §6):** eight element blocks of **143 bytes (`0x8F`)**, starting at
-  `0x15C`; wave u16 at `block + 0x8C`. AEG/PEG/FEG field offsets are mapped (static analysis).
+- **Corrected `sound.bin` geometry (`10-Y3S-spec.md` §6):** current layout is eight **143-byte (`0x8F`)** blocks at
+  `0x15C + 0x8F*k`; older/project `0x89` variants use eight 141-byte (`0x8D`) blocks with wave u16 at `0x1E8 + 0x8D*k`.
+  Full element-block map, AEG/PEG/FEG, level packing rule, common Sound area, and 512-byte `element.bin` layout are mapped.
 - **Corrected preset/wave tables (`03-asset-tables.md`):** preset table starts at `0xFC0000` (the earlier `0xFBFFFF`
-  "leading byte" was an off-by-one); wave DB header is at ROM `0x20411568`, 2,025-entry offset table, 19,865 records, and
+  "leading byte" was an off-by-one); wave DB header at ROM `0x20411568`, 2,025-entry offset table, 19,865 records, and
   auxiliary 512-byte pitch lookup tables are not PCM.
 - **Keybank record semantics (`10-Y3S-spec.md` §4):** `+0x2C` loop start; `+0x30` playback/loop end; `+0x3C` never read by
   the parser/voice setup; `+0x38` is a low-16-bit user content/sample lookup handle (not a checksum); `+0x34` is the factory
-  sample key/offset; `+0x13` selects factory/user data source.
-- **Factory wave access path:** header/accessor chain and runtime sample-cache lookup identified; factory PCM confirmed
-  absent from the Program image.
-- **Content corpus format (`11-content-catalog-and-app.md`):** package/type counts, `sound.bin` vs `element.bin` layouts,
-  all corpus waveforms stereo/44.1 kHz/one-shot, and the catalog `+0x30=26463`/`+0x3C=26464` metadata anomaly.
+  page key; `+0x13` selects factory/user; `+0x05` low 7 bits pan-like; `+0x14` zero and `+0x22/+0x23` `0xFFFF` unused sentinel;
+  alternate mode-4 fields mapped.
+- **Wave-number mapping (`10-Y3S-spec.md` §6/§8):** wave u16 is a plain numeric wave number; user ref = `ContentNumber & 0x1FFF`;
+  Element Assign / Wave Select / probable Group are separate block-head bytes (`+0x05/+0x06/+0x07`).
+- **Factory wave/PCM path:** header/accessor chain, runtime page-key/cache/storage path, optional updater `Wave` section
+  documented; factory PCM confirmed absent from local artifacts and Program image.
+- **Content corpus + app pipeline (`11-content-catalog-and-app.md`):** package/type/corpus stats, app `ContentFileManager`
+  templates/placeholder explanation, `SendingProjectPreprocessor`, `ReplaceDuplicateUuids`, `.Y3S/.Y3P/.Y3F`, and native
+  file-transfer SysEx framing/chunking mapped.
+- **Expansion `.Y3P` format (`10-Y3S-spec.md` §13):** project XML/bin layout, slots, layout variants, overlap metrics.
 - **Tempo/MIDI:** session-5 static trace finds the live tempo property (`Model_PerformanceParameter+0xD8`, property ID 1),
-  its clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and the inbound Tempo SysEx consumer chain
-  (CMS parser → `0x201D903C` → property 1 → BPM-handler observer); see `07-tempo-and-tap-tempo.md` §11e. A static CMS
-  device-filter conflict remains for external MIDI vs. the hardware-confirmed public behavior.
+  clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and inbound Tempo SysEx consumer chain (CMS parser → `0x201D903C` →
+  property 1 → BPM-handler observer); see `07-tempo-and-tap-tempo.md` §11e. A static CMS device-filter conflict remains for
+  external MIDI vs. hardware-confirmed public behavior.
 
 ### Highest-priority open questions
 
 1. **Hardware validation of Y3S end/loop edits:** shorten `+0x30` (and separately `+0x3C`) in a known working patch, then
    import and listen. Static analysis predicts `+0x30` controls loop/playback end and `+0x3C` is ignored, but this needs
    [HW] confirmation (tests E/F).
-2. **Hardware validation of mapped envelopes:** edit AEG/PEG/FEG bytes at the documented offsets and verify audible changes;
-   decode the exact signed scaling of compressed PEG/FEG level bytes.
-3. **Import/storage layer outside the Program image:** where `.Y3S`/XML/ZIP extraction happens, how it assigns `+0x38`
-   content handles, `+0x2C`/`+0x30` fields, and content numbers. The Program image only reads these values.
-4. **Factory PCM location/format:** the runtime path is traced (`+0x34` page key with parser arithmetic → cache
-   `0x2028F938`/`0x113D0268` → `0x2027EA58` → `0x2027E9D8` → `0x202957A4` → block-device vtable `0x2029D288`), but terminal
-   low-level thunks/runtime RAM mappings are unresolved from the Program image alone. Local stock artifacts contain no factory
-   PCM and no `Wave` updater section; the updater format does support an optional `Wave` section (`06-flashing-pipeline.md` §10a).
-   Closing this needs a complete package with a Wave section or a device flash dump plus dynamic storage tracing. Do not keep
-   searching the Program image for PCM.
-5. **Remaining keybank fields:** semantic names for `+0x04`, `+0x05`, `+0x07`, `+0x0C`, `+0x10`, `+0x11`, `+0x12`, `+0x14`,
-   `+0x22/+0x23`, and the alternate `+0x0E == 4` branch fields.
-6. **Multiple waveforms per Sound:** test the proposed `waveform0/1`, sample counter, and eight-element-block layout on
-   hardware; confirm whether sample file naming is as inferred.
-7. **Tempo / tap-tempo follow-ups:** the live tempo property (`+0xD8`, property ID 1), clock consumer, and inbound Tempo
-   parser/dispatch to that property are mapped statically (`07-tempo-and-tap-tempo.md` §11e). Still open: confirm the
-   property-setter observer callback path at instruction level; determine whether the live clock immediately re-schedules on
-   mid-playback tempo changes; resolve the CMS device-filter conflict between static `source=4` behavior and the
-   hardware-confirmed external Tempo SysEx case; final hardware confirmation of the property-level behavior (U3).
+2. **Hardware validation of mapped envelopes/common fields:** edit AEG/PEG/FEG and common volume/filter/pitch fields at the
+   documented offsets and verify audible changes; packing rule is resolved (`(MSB<<7)|LSB`, signed-centred PEG/FEG levels),
+   but nominal cent scaling and older 141-byte relative offsets need confirmation.
+3. **App/device content layer:** app-side creation/import/export and `SendingProjectPreprocessor` are mapped; remaining
+   gaps are the generator of corrected project waveform records (`+0x30/+0x3C/+0x38`), device content-attribute request/
+   response semantics, exact native metadata-frame field layouts, `.Y3F` full-backup contents, and hardware effect of
+   element XML/name-parser quirks.
+4. **Factory PCM location/format:** runtime path is traced (`+0x34` page-key transform → cache `0x2028F938`/`0x113D0268` →
+   `0x2027EA58` → `0x2027E9D8` → `0x202957A4` → block-device vtable `0x2029D288`); terminal low-level thunks/runtime RAM
+   mappings are unresolved. Local stock artifacts contain no factory PCM and no `Wave` updater section; the updater format
+   supports an optional `Wave` section (`06-flashing-pipeline.md` §10a). Closing needs a complete package with a Wave section
+   or a device flash dump plus dynamic storage tracing. Do not keep searching the Program image for PCM.
+5. **Remaining keybank field semantics:** bit 7 of `+0x05`; exact meanings of source/format flags `+0x07`/`+0x10`; `+0x04`;
+   driver option `+0x0C` and signed-value component `+0x12`; mode-4 fields `+0x11/+0x16..+0x21`. Downstream driver callback
+   implementation is the main blocker.
+6. **Multiple waveforms per Sound:** test proposed `waveform0/1`, sample counter, and element-block layout on hardware;
+   confirm whether sample file naming is as inferred.
+7. **Tempo / tap-tempo follow-ups:** live tempo property, clock consumer, and inbound Tempo parser/dispatch are mapped
+   (`07-tempo-and-tap-tempo.md` §11e). Still open: instruction-level observer callback confirmation, whether live clock
+   re-schedules immediately on mid-playback changes, CMS device-filter conflict for external `source=4` vs hardware-confirmed
+   external Tempo SysEx, and hardware confirmation (U3).
 8. **Limits and rates:** test non-44.1 kHz sample rates, max sample length, max waveforms/samples per package; static rate
    table lists `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`.
-9. **App packaging/import rules:** statically inspect the Windows app's non-secret packing/import logic for content-number
-   rewriting and XML handling (acquisition/auth details intentionally omitted).
-10. **Expansion `.Y3P` project format:** basic structure is decoded (`10-Y3S-spec.md` §13), but remain open: post-name
-    header blob `0x04..0x5F`, full settings block `0x60..0xD67`, arrangement/pattern region `0x4E00..0x10D000`, source/cause
-    of old 141-byte vs current 143-byte sound layouts and project slot repacking, DX/FM short-record format, element-slot
-    semantics, external ContentNumber resolution, `+0x38` derivation in project records, and whether hardware accepts a
-    template-preserved project with edited name/tempo/slots.
+9. **App packaging/import rules:** largely resolved (see `11-content-catalog-and-app.md` §4/§5); remaining app quirks listed
+   under item 3 / `10-Y3S-spec.md` §10.
+10. **Expansion `.Y3P` project format:** structure decoded (`10-Y3S-spec.md` §13), but remain open: post-name header blob
+    `0x04..0x5F`, full settings block `0x60..0xD67`, arrangement/pattern region `0x4E00..0x10D000`, 141-byte type-`0x89`
+    overlap padding confirmation, project slot repacking cause, DX/FM short-record format, element-slot semantics, external
+    ContentNumber resolution, `+0x38` derivation in project records, and whether hardware accepts a template-preserved project
+    with edited name/tempo/slots.
+11. **Type-`0x89` 141-byte project layout:** confirm reliable read/write formula (block bases `0x15C + 0x8D*k`, wave u16 at
+    `0x1E8 + 0x8D*k`, high byte coinciding with next block byte 0 for `k<7`) via edited projects/tools and hardware playback.
 
 ### Working rules for new agents
 

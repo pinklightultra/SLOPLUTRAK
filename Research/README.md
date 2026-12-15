@@ -21,6 +21,8 @@ This repository is a working research reference, not a claim that every observat
   an unresolved CMS device-filter question remains for the external-MIDI path.
 - Factory PCM is absent from local artifacts; runtime factory lookup is traced to a page-key/cache/block-device path, and the
   updater format is shown to support an optional `Wave` section (absent from the local stock `.PGM`).
+- App-side static analysis mapped template-driven content creation, Y3S import/receive/update, `SendingProjectPreprocessor`,
+  `.Y3S/.Y3P/.Y3F` handling, and the native file-transfer SysEx framing/chunking protocol (`11-content-catalog-and-app.md` §3–5).
 
 ## Where to start
 
