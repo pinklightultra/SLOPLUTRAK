@@ -139,3 +139,25 @@ Per-part rows `0xEA..0x121` are emitter ranges; do not assume every row is a sim
 **Open caveats:** unresolved 9 rows; engine-vs-CMS source-dependent overlap; individual classification of the 42
 `01 10` al-switch handlers (mostly direct model/UI-state mutations); per-row property map artifacts are local scratch
 metadata only.
+
+## 11b. Button/UI controls to parameter rows [STATIC]
+
+Panel/button handler analysis (`13-ui-hmi.md`) associates UI actions with parameter-table rows/SysEx addresses:
+
+| Control/action | Handler | Parameter row / address |
+| --- | --- | --- |
+| Record press/release | `0x200C8868` (cat 1) | row `0x1E` = `01 10 21` (values 1/0; matches live hardware capture) |
+| Record ALL/project branch | same | row `0x26` = `00 00 1F` |
+| Play/transport | `0x200BA3C4`/`0x200B9F04` (cat 8) | rows `0x1D` (`01 10 20`) and `0x2D` (`01 10 08`) |
+| ALL/master snapshot release | `0x200C35B4` (cat 4) | row `0x34` = `01 10 2A`; per-track values via `0x200B5764` arg `0x65` |
+| ALL + BPM+ metronome toggle | BPM `0x200BCCC0` | System `Click Switch` row `0x25` = `00 00 25`; model `0x2018C6AC+0x114` ID 1 |
+| Page press/release | `0x200D890C` (cat 9) | rows `0x37` (`01 10 2D`), `0x38` (`01 10 2E`), `0xEC` (`01 10 36` per-part), `0xFA` (`01 10 39` per-part) |
+| Page + Project | `0x200D890C` | sets model `0x2018C6AC+0xD2=3`; `set_param(mgr,0xE5,...)` (row `0xE5` = `00 00 1D`) |
+| Key / Scale / Swing | cats 16/17/22 | rows `0x2A` = `30 40 7F`, `0x2B` = `30 40 7E`, `0x28` = `30 40 7C` |
+| Undo/redo / Clear FX | cats 19/20 | rows `0x1C` = `01 10 1F`, `0x1A` = `01 10 1D` |
+| Volume± / Octave | cats 13/14 | row `0x30` = `00 00 01`; octave per-part `0xF9` |
+| Mute/Solo/Delete | cats 10–12 | mute emits row `0x14` = `01 10 17`; others mutate per-track UI/model state |
+| Advance Sound | `0x200ED508` (cat 24) | per-part row `0xF7` = `01 10 30` |
+
+The panel has 63 controls mapped to categories 0–25 plus non-button categories 26–32; gates use UI-state block mask
+`uiState+0x174+cat` (`0x200B2D10`/`0x200B1CF8`). Full control offsets/handlers: `13-ui-hmi.md`.

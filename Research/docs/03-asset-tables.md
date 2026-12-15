@@ -48,9 +48,14 @@
   For normal records `S = 0`, so the key reduces to `+0x34`.
 - **Runtime cache/storage path [STATIC]:** `0x20079C68` calls `0x2028F938(manager, voice, channel, source, key, offset)`. The cache
   at `0x113D0268` (global context `0x113C59D8 + 0xA890`) keys entries by `(source, page key, intra-page offset)`. On a miss it calls
-  `0x2027EA58` → `0x2027E9D8` → `0x202957A4` → base-device vtable `0x2029D288`, which programs registers `0x78..0x7B` via low-level
-  thunks (unresolved from the Program image alone). The image contains an NDD/storage stack (`ndd_wvctrl_ndf.cpp`, FAT-like tables),
-  but no static mapping from `+0x34` to a physical device offset was found.
+  `0x2027EA58` → `0x2027E9D8` → service method `0x202957A4` → lower-device vtable slot `+0x24` = **`0x2029D288`** (device object
+  vptr `0x103540F0`/ROM `0x203E44F0`; `0x2029D288` is a method, not a vtable base). It tests/writes registers `0x78..0x7B` of the
+  storage controller through lower methods `+0x74/+0x68/+0x6C/+0x78`. Low thunks resolve via the low-address alias window:
+  `0x203C64B4 → 0x20060400` write16, `0x203C6700 → 0x2006043C` read16, `0x203C65C8 → 0x20060508` status/read32, `0x203C6450 →
+  0x200806DC` RPC wrapper. Controller config at ROM `0x2059AA68` (file `0x55AA68`) is copied to RAM `0x1134345C`, yielding MMIO
+  base `0x80500000` and status window `0x8056xxxx` (same controller window as Installer `0x8056A0xx`). The image contains an
+  NDD/storage stack (`ndd_wvctrl_ndf.cpp`, NDD allocator tables); physical mapping from `+0x34`/logical page keys to flash
+  partitions remains runtime-initialized/unresolved (`11-content-catalog-and-app.md` §6).
 - Records contain **no embedded name strings** — wave names (e.g. "Soprano Sax1") exist only in Yamaha's external documentation/app,
   not in firmware. Looked for and ruled out.
 - Each 64-byte record is metadata only — it does **not** contain the raw PCM. Static analysis shows factory records resolve through the

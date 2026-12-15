@@ -151,13 +151,97 @@ The Windows native file-transfer plugin implements a receipt-driven SysEx stream
 - **Sample PCM:** bytes are packed using standard MIDI 7-bit packing (one MSB byte + seven low-7-bit payload bytes, 7→8 expansion)
   and sent in receipt-driven chunks of at most **3,000 encoded bytes** per packet (sub-opcode `0x0A`), with total chunk count,
   chunk index, waveform number/keybank fields on the first chunk, modulo-128 checksum and `F7`.
-- **Receive path:** validates checksum/frame fields, writes project/sound/element/waveform/sample XML and binaries, decodes
-  7-bit-packed PCM back to raw bytes, and reconstructs `sampleN.xml` (`WaveformNumber`, `KeybankNumber`, `DataSize`). App-level
-  `UpdateReceived*` then assigns UUIDs/content numbers.
+- **Receive path:** on the PC side the native plugin validates checksum/frame fields, writes project/sound/element/waveform/sample
+  files and reconstructs `sampleN.xml`; app-level `UpdateReceived*` then assigns UUIDs/content numbers. On the device side, the
+  same frames are rebuilt into binary model/content records rather than XML/zip files (see §6).
 - **Open details:** exact field-by-field offsets of native metadata frames, complete device content-attribute request/response
-  payloads, and `.Y3F` contents were not fully enumerated.
+  payloads, content-backend RPC/sample-handle allocation, and `.Y3F` contents were not fully enumerated.
 
-## 6. What this corpus is useful for
+## 6. Device-side CMS receive and storage architecture [STATIC]
+
+**The device does not parse `.Y3S`/`.Y3P`/XML/zip.** A string/code scan of the Program image found no XML parser, zip/inflate
+helpers, or `.Y3S/.Y3P/.Y3F` file paths on the CMS/storage path. The app/native plugin converts packages into fixed binary CMS
+SysEx frames; the device reconstructs content records, waveform/keybank records, and sample PCM in its model/storage layer.
+`Tag1`/`Tag2` strings appear to remain app/catalog metadata; the device stores compact category/flag bytes instead.
+
+### CMS parser/dispatch frame types
+
+`0x201CD508` → `0x201CD450` dispatches parsed `0x2021E620` events:
+
+| Event type | Frame shape | Handler/dispatch |
+| ---: | --- | --- |
+| 0 | `F0 43 00 7F 1C <len14> 0C b8 b9 b10 <payload> <chk> F7` | `0x201CA730`: 24-bit `b8\|b9<<8\|b10<<16`; `b8=2..5` send headers `0x20262218`/`0x20267BBC` (project/sound/element/waveform); `b8=6..10` chunked metadata/sample PCM via `0x20262218`/`0x20267514`; `b8=0x10` subcommand switch; special `0x2101/0x2201/0x4001..0x4301` unload/delete handlers; fallback `0x20261C30` |
+| 1 | parameter SysEx `F0 43 10 7F 1C 0C ah am al <data> F7` | `0x201CB644` (see `05-midi-sysex.md` §11a) |
+| 2 | `F0 43 20 7F 1C 0C <cmd> <hi7> <lo7> ...` | `0x201CBFA0`: cmd 2..5 transfer requests; cmd 6..10/16..20/22 generic attribute/parameter route; cmd 11..15/21/23 content list/attribute queries |
+| 3 | short `F0 43 30 7F 1C 0C b8 b9 b10 F7` | `0x201CD374` |
+| 5/6/10 | `F0 43 73 01 ...` variants | long/identity-like messages |
+| 7 | `F0 7E 7F 06 01 F7` | universal identity request |
+| 8/9 | raw `F0 43 00/10 4C ...` fallbacks | fallback messages |
+
+**Chunked metadata/PCM (`0x20263AFC` + `0x20267514`):** payload starts with total chunk count (2×7-bit), chunk index (2×7-bit),
+then data; reassembled into `ctx+0x1B4` (3000-byte slots) with sequence/header checks. Final handler by `b8`:
+
+| `b8` | Handler | Content |
+| ---: | --- | --- |
+| 6 | `0x2026590C` | Project metadata: 19-byte ID, 28-bit field, 100-byte name, flag byte, 11×u16 part sound numbers, 8×u16 element sample numbers, three trailing encoded blobs (kinds 1/9/8) |
+| 7 | `0x20264C68` | Sound metadata: common fields + 2 category bytes at `+0x7B/+0x7C` + trailing encoded blob |
+| 8 | `0x20264E50` | Element metadata: common fields + 3 bytes `+0x7B..+0x7D` (+ constant 2) + trailing blob |
+| 9 | `0x2026504C` | Waveform metadata: common fields + 3 bytes; creates waveform binary and patches keybank records from sample metadata map |
+| 10 | `0x202653E4` | Sample PCM chunk: keybank index + waveform ContentNumber, MIDI 7-bit unpack, handed to content model `+0x20` (`0x201A3718` → `0x20276608`, RPC opcode 8) |
+
+**Device content metadata/serialization:** records carry `u16 ContentNumber`, a 4×7-bit 28-bit packed field, 100-byte name,
+19-byte UUID/identity blob (16-byte GUID as `ceil(128/7)=19` 7-bit-safe septets, masked `&0x7F` during parsing), and
+type/category bytes. Query commands 11–15/21/23 serialize these into records and chunk them in ≤3000-byte packets. The device
+never parses textual UUID/XML forms. Type-2 transfer requests validate ContentNumbers against per-kind ranges (project index,
+sound `[base,base+count)`, element range, waveform/sample via `0x2026D090`).
+
+### Sample handle map and waveform-record patching
+
+`0x20267A34` records sample metadata in a nested map:
+
+- Outer map at `ctx+0x190`, keyed by waveform ContentNumber (`u16[ctx+0x1AA]`).
+- Inner map at outer-node `+0x14`, keyed by keybank index (`u16[ctx+0x1AC]`).
+- Inner node `+0x14` = **sample handle (`r5`)**, `+0x18` = **sample byte size / DataSize (`r6`)**.
+
+Waveform handler `0x2026504C` decodes the transmitted waveform blob, then for each keybank patches the 64-byte record at
+`4 + 0x40*index`:
+
+- `+0x0B` = keybank/sample count
+- `+0x30` = `(DataSize >> 1) − 1`
+- `+0x38` = 16-bit sample handle from `inner_node+0x14`
+- `+0x3C` = `DataSize >> 1`
+
+Other keybank fields are preserved from the incoming blob. This explains the corrected lengths and varied `+0x38` handles in
+project archives versus fixed template placeholders in app-created individual packages. The upstream allocator/meaning of the
+sample handle lies in the content-backend RPC and remains unresolved.
+
+### NDD content/storage stack and RPC
+
+- **`0x113434D8`** is the NDD content-storage service singleton (not the CMS parser): slots of stride `0x24`, embedded object
+  `base+idx*0x24+4`, spinlock `0x113434F8`; lazy ctor `0x20294CBC` (`ndd.cpp`).
+- Service object vtable `0x10354058` (ROM `0x203E4458`); inner device object at `0x11AB72AC+idx*0x0C` with lower vptr
+  `0x103540F0` (ROM `0x203E44F0`).
+- Lower-device methods: `+0x20` `0x2029D810`, `+0x24` **`0x2029D288`**, `+0x68/+0x6C` test/clear register `0x64`, `+0x74` write
+  register, `+0x78` read register, `+0x7C` status/counter, `+0x80` `0x2029CCF4`.
+- `0x2029D288` tests `reg 0x7B`, computes `FUN_202B112C(param2,0x10,7) | 0x3000`, and writes registers `0x78..0x7B`; it is a
+  virtual method at lower vtable slot `+0x24`, not a vtable base.
+- **`0x2027F890(handle16,out)`** → `0x2027F824` → `0x20294FBC(service,handle16,out)`: returns type byte `(attr>>5)&7` and derived
+  values; wave parser `0x202DCB2C` requires type 2 and uses `out+8` as sample key. This confirms `+0x38` is a content/sample lookup
+  handle.
+- Content model object at `CMScontents+0xB10` (`paramBlock+0xA14`), vtable `0x203CEE20`; RPC wrappers call
+  `0x203C6450 → 0x200806DC → 0x200827B0` with opcodes including 3,5,6,7,8,9,0xB,0xD,0x1F,0x20 (sample buffer op8, sample count
+  op7, content/permission ops). The server/target implementation behind this RPC and the sample-handle allocator are not resolved
+  from the Program image.
+- **Project files:** no fixed `project.bin` (`0x10D001`) serializer/parser exists in the Program image by string/constant search.
+  Device project persistence receives project metadata (`b8=6`, `0x2026590C`) plus encoded blobs (kinds 1/9/8); whether the
+  backend parses `project.bin` or stores it opaquely is unresolved.
+- **Physical storage:** low thunks resolve to `0x20060400/0x20060508/0x2006043C`; controller config at ROM `0x2059AA68` (file
+  `0x55AA68`) copied to RAM `0x1134345C` supplies MMIO base `0x80500000` and status window `0x8056xxxx` (same controller family as
+  Installer `0x8056A0xx`). NDD source paths/strings include `ndd_sda_adrs_tbl.cpp`, `ndd_sda_file_tbl.cpp`, `ndd_ndvc.cpp`,
+  `ndd_wvctrl_ndf.cpp`, plus allocation/ECC/bad-block tables. Mapping logical NDD page/content keys to physical flash partitions
+  and exact controller register semantics remain unresolved.
+
+## 7. What this corpus is useful for
 
 * Regression-testing a Y3S/sound parser against real-world variation (mono/stereo, `sound.bin` vs `element.bin`, expansion
   projects, XML fields).
@@ -165,4 +249,4 @@ The Windows native file-transfer plugin implements a receipt-driven SysEx stream
 * Cross-checking the corrected **eight 143-byte element blocks** and envelope offsets in `10-Y3S-spec.md` §6.
 * Understanding app-side generation/import/transfer behavior and distinguishing app-template placeholders from device/project
   outputs.
-* Investigating the remaining `+0x38` project-handle generator and content-number rewriting/device attribute behavior.
+* Investigating the remaining content-backend RPC/sample-handle allocator and physical NDD/flash mapping.

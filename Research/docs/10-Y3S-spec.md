@@ -193,8 +193,15 @@ real length. Do not use `+0x3C` in catalog packages to derive sample length. See
 **App template explains the placeholder anomaly [APP/FILES]:** `ContentFileManager.CreateWaveform` copies
 `StreamingAssets/Waveform/waveform.bin` verbatim and never recalculates its records. The stock template is 132 bytes:
 `count=2`, both records `+0x13=1`, `+0x30=26463`, `+0x3C=26464`, with `+0x38=38704` (keybank 0) and `44900` (keybank 1).
-Accordingly most app-created catalog packages carry exactly these values, while project archives contain corrected
-file-derived lengths and different `+0x38` handles (source of the corrected project records remains open).
+Accordingly most app-created catalog packages carry exactly these values.
+
+**Device import generates corrected project records [STATIC]:** in device CMS waveform metadata handler `0x2026504C`,
+each decoded 64-byte keybank record is patched from the sample metadata map populated by `0x20267A34`:
+`+0x0B = keybank count`, `+0x30 = (DataSize >> 1) − 1`, `+0x3C = DataSize >> 1`, and
+`+0x38 = 16-bit sample handle` stored in the map (`inner_node+0x14`). Other keybank fields are preserved from the
+transmitted waveform blob. This explains why project archives carry corrected lengths and varied `+0x38` handles while
+app-created individual packages keep the stock-template placeholders. The upstream origin/allocator of the 16-bit sample
+handle lies in the unresolved content-backend RPC.
 
 ---
 
@@ -681,8 +688,12 @@ Static session-5 findings added to the earlier layout work:
   `8Z33 FactorySet` metadata/parameter images with longest non-`FF` runs ~`0xF15` bytes; sections 3–5 are DSPX09 firmware/parameter
   sections, see `12-dsp-swp70.md`); the app/plugin resources contain only user/demo waveform assets. The runtime path transforms
   `+0x34` into a page-oriented key `+0x34 + ((+0x30 − aligned(+0x28)) >> 11)` and passes it through cache `0x2028F938` →
-  `0x2027EA58` → `0x202957A4` → storage/block device service `0x2029D288`; terminal low-level target thunks and
-  runtime-populated RAM structures are not resolvable from the image. The 512-byte auxiliary tables are pitch lookup data, not PCM.
+  `0x2027EA58` → `0x202957A4` → lower-device vtable slot `+0x24` (`0x2029D288`; device object vptr `0x103540F0`/ROM
+  `0x203E44F0`, not a vtable base). The previously unresolved low thunks resolve via the low-address alias window:
+  `0x203C64B4 → 0x20060400` write16, `0x203C6700 → 0x2006043C` read16, `0x203C65C8 → 0x20060508` status/read32,
+  `0x203C6450 → 0x200806DC` RPC wrapper. Controller config at ROM `0x2059AA68` (file `0x55AA68`) is copied to RAM
+  `0x1134345C`, giving MMIO base `0x80500000` and status window `0x8056xxxx` (matching Installer `0x8056A0xx`). Physical NDD
+  page→flash mapping remains runtime-initialized/unresolved. The 512-byte auxiliary tables are pitch lookup data, not PCM.
   User waves are raw 16-bit PCM. SWP70/DSPX09 resource/loader/register interface: `12-dsp-swp70.md`.
 * **Updater `Wave` section:** the updater container format supports a separate 128-byte-header `"Wave"` section (name at `+0x00`,
   payload length at `+0x7C`, type-4 Wave handler `0x10002164`, init `0x100022C4`; native updater plugin masks `Boot=1`, `Program=2`,
@@ -698,9 +709,9 @@ Static session-5 findings added to the earlier layout work:
 1. **Loop end:** static code shows the playback end comes from `+0x30` and `+0x3C` is never read (§4). Audible confirmation of shortening
    `+0x30` (tests E and F) is still pending.
 2. **`+0x38`:** resolved as a **user content/sample lookup handle**, not a checksum (§4, §11). App-created catalog packages use fixed
-   stock-template handles `38704`/`44900` because `CreateWaveform` copies the template verbatim; project archives carry varied handles
-   and corrected lengths from a different generation/export path. What remains open is the generator for those corrected values,
-   the device/storage table mapping, and whether an arbitrary handle is rejected on import.
+   stock-template handles `38704`/`44900` because `CreateWaveform` copies the template verbatim; during CMS import the device
+   handler `0x2026504C` overwrites `+0x38` with the sample handle from the sample-metadata map (`0x20267A34`). What remains open is
+   the content-backend RPC that allocates/stores that 16-bit handle and whether an arbitrary handle is rejected on import.
 3. **Several waveforms** in one Sound: sample file naming and the corrected **eight element blocks** (§6). The old 141-byte/7-element
    model was wrong; 141-byte blocks do exist as an **older eight-block variant** (block type `0x89`). Whether the importer accepts
    multiple local waveform files in one Sound is still untested (project sounds show multiple active elements, mostly factory refs, but
@@ -717,14 +728,18 @@ Static session-5 findings added to the earlier layout work:
 7. **Stored element head:** **resolved [PRESET/CORPUS]:** the wave u16 is the plain numeric wave number, separate from Element
    Assign (`block+0x05`), Wave Select (`block+0x06`) and probable Group (`block+0x07`); user ref = `ContentNumber & 0x1FFF`.
    What remains open is hardware confirmation for unusual combinations.
-8. **App import/storage layer:** app-side creation, Y3S/XML/ZIP import, received-content updates, duplicate-UUID fixing and
-   `SendingProjectPreprocessor` are mapped (§8; `11-content-catalog-and-app.md` §4/§5). Remaining app/device gaps: generator of
-   corrected project waveform records (`+0x30/+0x3C/+0x38`), device content-attribute request/response payloads, exact native
+8. **App/device import/storage layer:** app-side creation, Y3S/XML/ZIP import, received-content updates, duplicate-UUID fixing and
+   `SendingProjectPreprocessor` are mapped (§8; `11-content-catalog-and-app.md` §4/§5); device-side CMS receive/metadata/sample
+   handlers and waveform-record generation are mapped (`11-content-catalog-and-app.md` §6). The device has **no XML/zip/Y3S/Y3P
+   parser** — the app converts to binary CMS frames. Remaining gaps: content-backend RPC/server behind `0x200806DC`/`0x200827B0`
+   (sample-handle allocator and stored content blobs), device content-attribute request/response semantics, exact native
    metadata-frame field offsets, `.Y3F` contents, and hardware impact of element XML/name quirks.
 9. **`.Y3P` project format (§13):** meaning of the post-name header region (`0x04..0x5F` in older serializers), fixed project settings
    block `0x60..0xD67` (tempo at `0x69` is inferred), and the arrangement/pattern region `0x4E00..0x10D000` are undecoded.
 10. **Project sound-layout variants:** cause of old 141-byte vs current 143-byte element-block variants and the `project.bin` slot
-    repacking; exact element-slot semantics; DX/FM short-record format (~`0x1E3` bytes).
+    repacking; exact element-slot semantics; DX/FM short-record format (~`0x1E3` bytes). The Program image has no fixed
+    `project.bin` serializer/parser; device CMS receives project metadata (`b8=6`, handler `0x2026590C`) including project fields
+    and trailing encoded blobs (kinds 1/8/9), so whether the backend parses `project.bin` or stores it opaquely remains open.
 11. **Project external references:** some project XMLs reference sound/element ContentNumbers not present in the archive (likely
     factory/external installed content); resolution rules are unknown.
 12. **Minimal project generation:** whether hardware accepts a template-preserved project with edited name/tempo/slots, and whether
@@ -744,10 +759,12 @@ In the gamelan record it is `0x4EAC` (20140); in the two channels of a stereo pa
 bit between channels, so it was never a smooth statistic. Candidates ruled out on the raw 16-bit PCM: sum of int16 or bytes mod 65536, XOR of
 16-bit words, CRC-16 (CCITT, ARC/ANSI, Kermit and similar variants, with common init/xor values), CRC-32 low/high half, Adler-32 low/high half,
 peak, RMS, mean magnitude, sum of squares. Static analysis explains why: for user records (`+0x13 == 1`), the **low 16 bits are a
-content/sample lookup handle** passed to `0x202DCB2C` → `0x2027F890`; the high 16 bits are discarded. App static analysis adds that
-ordinary app-created catalog packages copy the stock template handles `38704`/`44900` unchanged; project archive records have varied
-handles and corrected lengths from an unidentified generation path. Generation of the handle was not found in the Program image.
-In firmware records `+0x38` is `FFFFFFFF`.
+content/sample lookup handle** passed to `0x202DCB2C` → `0x2027F890` (`0x2027F824` → `0x20294FBC` NDD content service); the high
+16 bits are discarded. App-created catalog packages copy stock template handles `38704`/`44900` unchanged. **Device-side generation
+resolved:** during CMS waveform metadata import, handler `0x2026504C` overwrites `+0x38` with the 16-bit sample handle stored by
+`0x20267A34` in the sample metadata map (`inner_node+0x14`), and also patches `+0x0B/+0x30/+0x3C` from the sample byte count
+(`DataSize/2−1`, `DataSize/2`). The upstream allocator that assigns that handle lives in the content-backend RPC behind
+`0x200806DC`/`0x200827B0` and remains unresolved. In firmware records `+0x38` is `FFFFFFFF`.
 
 ---
 
@@ -826,8 +843,8 @@ blocks); whether this is a serializer conversion or stale voice data is **[UNKNO
   most individual catalog packages (`11-content-catalog-and-app.md`), explaining why only 13 of 567 unique project waveform-bin
   hashes match individual catalog waveform bins.
 - `+0x38` takes 158 distinct values across 1,102 records; stereo left/right always differ, and the same waveform gets a different
-  value in project vs. individual packages. This is consistent with an importer/project-assigned content handle; the generator is
-  still unknown.
+  value in project vs. individual packages. Device CMS import handler `0x2026504C` assigns it from the sample handle in the
+  sample-metadata map (`0x20267A34`); the upstream handle allocator remains in the unresolved content-backend RPC.
 
 ### Relationship to individual packages
 

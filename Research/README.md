@@ -27,6 +27,9 @@ This repository is a working research reference, not a claim that every observat
   firmware/parameter loaders, register map, and effects/tone-generator module architecture are in `12-dsp-swp70.md`.
 - Installer/boot decompression, update modes, NOR/NDD storage paths, task/module IPC topology, and alternate task sets are
   documented in `06-flashing-pipeline.md` §10e–10g and `04-runtime-architecture.md` §8i.
+- Device-side CMS receive/metadata/sample-frame handlers and waveform-record generation are mapped in
+  `11-content-catalog-and-app.md` §6; real panel/control/LED/UI-state architecture is in `13-ui-hmi.md` (replacing the
+  earlier demangler-misidentified UI sections).
 
 ## Where to start
 
@@ -44,6 +47,7 @@ This repository is a working research reference, not a claim that every observat
 | [10 — Y3S content package format](docs/10-Y3S-spec.md) | Loop fields, keybank records, corrected element geometry and envelope map |
 | [11 — Content package corpus and app observations](docs/11-content-catalog-and-app.md) | Package counts/types, file-set variations, corpus waveform anomalies |
 | [12 — DSPX09, SWP70, and audio/effects](docs/12-dsp-swp70.md) | DSPX sections/loaders, SWP70 registers, effects architecture, tone-generator modules |
+| [13 — UI/HMI architecture](docs/13-ui-hmi.md) | Panel controls, LED/widget tree, listeners, gates, UI state/screens, control-to-parameter map |
 | [Research history](docs/research-history.md) | Superseded hypotheses and session findings retained for provenance |
 
 ## Confidence and provenance

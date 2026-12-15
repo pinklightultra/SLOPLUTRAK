@@ -1,53 +1,25 @@
 # Runtime architecture
 
-## 8. UI / event dispatch functions
+## 8. UI / event dispatch functions (corrected session 5)
 
-All found within the 3.7 MB code region (§5), using the corrected base (§4).
+**Major correction:** the earlier identification of `FUN_203BA0A8` as a “display-label renderer” and `FUN_203B7A5C` as a
+“main UI dispatcher” was wrong. Session-5 static analysis shows they are **C++ ABI demangler output routines**
+(libiberty/GCC-style Itanium demangler):
 
-**Correction on display hardware:** SEQTRAK has no screen. All feedback is via colored LEDs and a fixed set of text-shaped LED cutouts ("sound", "pitch", "mono/poly", "chord", ... "resonance", "reverb", ... "mixer", "song" — up to 4 lit at once). References below to a "display buffer" mean the staging buffer for this LED system, not a screen. Not independently re-confirmed in code (not relevant to do so).
+- `0x203BA0A8` switches on an AST node opcode and appends tokens to a 256-byte string buffer (`ctx+0x000..0xFF`, write
+  index `ctx+0x100`, last byte `ctx+0x104`, output/flush callback `ctx+0x108`, opaque arg `ctx+0x10C`, flags `ctx+0x118`).
+- Its literal vocabulary is C++ demangler text (`restrict`, `volatile`, `const`, `&&`, `complex`, `imaginary`, `::*`,
+  `__vector(`, `std::allocator`, `operator`, `new`, `delete`, `dynamic_cast`, `sizeof`, `false`, `true`, etc.).
+- `0x203B7A5C` is the 76-case sibling demangler printer; the `(ctx,0xFF,ctx+0x10C)` callback is the **demangler output
+  callback**, not an LED driver. `0x203BA090`, `0x203BADA8`, `0x203B5E60`, `0x203B5E1C`, `0x203B63C0`, `0x203B57E8`,
+  `0x203B5EB0` are demangler tree/clone/component helpers — not UI/event siblings.
 
-### 8a. Display-label renderer — `FUN_203ba0a8`
-
-- 42-case `tbh` dispatch (case IDs after `-3` offset, so raw byte values 3–45), 1260 bytes.
-- Reads a byte from `[r2+0]` (an incoming event/message struct) as the case selector.
-- Case bodies mostly copy a fixed string from the literal pool into a display buffer at `[r4+0x100]`/`[r4+0x104]`, byte by byte, terminated by `0xFF`.
-- **Conclusion: this is a UI label-rendering function, not a value-apply function.**
-- A large, separately-discovered **panel-control name table** (`"beat pad"`, `"record"`, `"page"`, `"delete"`, `"bpm+"`, `"bpm-"`, …, \~43 entries, at file offset `0x3ad52c`) was searched for exhaustively as a possible source for this dispatch — **zero code references found** (literal pool, Thumb2 movw/movt, and ARM movw/movt all checked at the corrected base). Conclusion: that name table is dead/reflection-only data, not used by this or any other live code path found so far.
-
-### 8b. Main dispatcher — `FUN_203b7a5c`
-
-- 76-case `tbh` dispatch (raw byte values 0–75, **no offset subtraction** — different from 8a), by far the largest function found: **9444 bytes**.
-- Same calling convention as 8a: reads `[r2+0]` as selector, called with `(ctx=r0, extra=r1, event=r2)`.
-- 8 call sites found, all tightly clustered (within \~2.9 KB) around/inside `FUN_203ba0a8` — architecturally a sibling of the label renderer, likely invoked from the same top-level event handler.
-- **Most of the 76 cases are the same label-copy pattern as 8a** — this function is also largely UI-facing, not confirmed as "the" parameter-apply engine.
-- Notable exceptions, now resolved via Ghidra decompile (user-provided) and further tracing:
-  - **Case 73** calls `FUN_203b5e60` — confirmed to be a generic recursive tree-walker (§8c), not tempo-specific. Dead end for "find tempo" purposes, but valuable architecturally.
-  - **Case 63** appends a *dynamic* byte taken directly from the event (`param_3[4]`) to the display buffer — confirmed via decompile. Renders a live value, but still display-only; no write path to the audio engine found.
-  - **Case 52** calls `FUN_203bada8` — confirmed via decompile: if the event's type tag is `'1'`, copies a variable-length byte array into the display buffer; otherwise tail-calls back into the main dispatcher via the same re-entrant guard pattern as `FUN_203ba090`. Also display-only.
-  - **New finding from the decompile:** both `FUN_203bada8` and case 63 flush the display buffer through a function pointer at `ctx+0x108`, called as `(ctx, 0xFF, ctx+0x10c)` when the buffer fills. This is almost certainly **the real LED-driver output callback**. Where `ctx+0x108` gets *assigned* (not called) has not been located — would complete the picture of this subsystem even though it's downstream of the actual target.
-  - **Case 44** reads a signed halfword from a different event offset (`[r2+0xa]`) and compares against a pointer constant — stands out structurally from the rest. Not yet traced.
-  - Cases 53–58 branch on literal ASCII digit/punctuation bytes (`'1'`,`'3'`,`'7'`,`'9'`,`':'`) in the event — possible sub-mode routing. Not yet traced.
-  - Cases 1,2,7,40,46,47,48,62,74,75 call `FUN_203ba090` — confirmed generic "process next chained event once" guard (§8d), not tempo-specific.
-  - Case 64 calls two further functions (`0x2039b56c`, `0x2039b61e`) with a fixed pointer argument — not yet traced.
-
-### 8c. Sibling \~74/75-case cluster
-
-Four separate functions, each containing its own \~74–75-case `tbh` switch on what is probably the same underlying enum as §8b:
-
-| Function | Size | Notes |
-| --- | --- | --- |
-| `FUN_203b57e8` | 90 B | tiny — likely a thin pass-through |
-| `FUN_203b5e60` | 58 B | tiny — **called directly from case 73 of the main dispatcher (8b)** |
-| `FUN_203b63c0` | 884 B | mid-sized, unexplored |
-| `FUN_203b7a5c` | 9444 B | this is §8b itself — it was originally found as a member of this cluster |
-
-Working theory: these are parallel per-event-type handlers for different concerns (display, hardware-apply, MIDI-echo, etc.), all keyed by the same selector byte. Not yet confirmed which (if any) is the "write the value" path. `FUN_203b5e60` is the most promising next target, given the direct call from within the already-explored dispatcher.
-
-### 8d. Other known functions
-
-- `FUN_203ba090` — shared helper, called from at least 6 case bodies across §8a/§8b. Purpose not yet determined.
-- `FUN_203bada8` — unexplored, called once (case 52 of §8b).
-- `FUN_203b5e1c` — unexplored, called once (case 5 of §8b), followed by an ASCII `'/'` check — possible string/path handling.
+The real HMI architecture (panel controls, LED/widget trees, listener lists, non-blocking gates, UI state machine, and
+button/knob handlers) is documented in **`13-ui-hmi.md`**. In brief: the panel singleton (`0x20128254` → `mgr[7]`, object
+`0x20126DCC`) has a logical input-control tree at `panel+0x74` (2 groups + ~40 named controls, 63 button controls mapped to
+categories 0–25) and a separate physical LED/encoder/slider widget tree at `panel+0x748..+0x1238`; controls use
+`0x28`-byte objects with circular listener lists, style/state descriptors, and UI-state input-block masks. The earlier
+`0x1010xxxx` “display buffer/flush” interpretation is retired; use `13-ui-hmi.md` for current details.
 
 ### 8e. Architectural finding: parameter/string access goes through base+offset indirection, not static addresses
 

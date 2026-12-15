@@ -12,4 +12,5 @@
 - [Y3S content package format](10-Y3S-spec.md)
 - [Content package corpus and app observations](11-content-catalog-and-app.md)
 - [DSPX09, SWP70, and audio/effects architecture](12-dsp-swp70.md)
+- [UI/HMI architecture](13-ui-hmi.md)
 - [Research history and superseded hypotheses](research-history.md)

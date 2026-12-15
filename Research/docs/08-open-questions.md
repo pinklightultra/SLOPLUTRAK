@@ -42,6 +42,15 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
 - **Task/module/IPC architecture (`04-runtime-architecture.md` §8i):** mapped TaskOwner/Module/EventHub layers, the
   **alternate task sets #1–#9 vs #10–#13** at `0x20091990`, named port/stream bindings, model-station fabric and lazy
   `Model_*` accessors, and corrected EBS-module identity for `0x2011B910`/`0x2011C1B4`.
+- **Device CMS/content/storage (`11-content-catalog-and-app.md` §6):** device has no Y3S/Y3P/XML/zip parser; app converts to
+  CMS binary frames. Mapped CMS type-0/type-2 dispatch, chunked metadata sub-opcodes 6 project/7 sound/8 element/9 waveform/10
+  sample PCM, sample metadata map `0x20267A34`, and waveform handler `0x2026504C` patching `+0x0B/+0x30/+0x38/+0x3C`
+  (resolves corrected project record/`+0x38` generation). NDD content service/vtables and low thunk resolution mapped;
+  content-backend RPC and physical NDD layout remain open.
+- **UI/HMI architecture (`13-ui-hmi.md`, correcting `04-runtime-architecture.md` §8a–8d):** `0x203BA0A8`/`0x203B7A5C` are
+  C++ demangler output routines, not UI/LED. Real panel input-control tree, 63-control category map (0–25), parallel
+  LED/encoder/slider widget tree, listener-list dispatch, style/state descriptors, gates, UI state/screen machine, and
+  control→parameter-row mappings mapped.
 
 ### Highest-priority open questions
 
@@ -51,15 +60,19 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
 2. **Hardware validation of mapped envelopes/common fields:** edit AEG/PEG/FEG and common volume/filter/pitch fields at the
    documented offsets and verify audible changes; packing rule is resolved (`(MSB<<7)|LSB`, signed-centred PEG/FEG levels),
    but nominal cent scaling and older 141-byte relative offsets need confirmation.
-3. **App/device content layer:** app-side creation/import/export and `SendingProjectPreprocessor` are mapped; remaining
-   gaps are the generator of corrected project waveform records (`+0x30/+0x3C/+0x38`), device content-attribute request/
-   response semantics, exact native metadata-frame field layouts, `.Y3F` full-backup contents, and hardware effect of
-   element XML/name-parser quirks.
-4. **Factory PCM location/format:** runtime path is traced (`+0x34` page-key transform → cache `0x2028F938`/`0x113D0268` →
-   `0x2027EA58` → `0x2027E9D8` → `0x202957A4` → block-device vtable `0x2029D288`); terminal low-level thunks/runtime RAM
-   mappings are unresolved. Local stock artifacts contain no factory PCM and no `Wave` updater section; the updater format
-   supports an optional `Wave` section (`06-flashing-pipeline.md` §10a). Closing needs a complete package with a Wave section
-   or a device flash dump plus dynamic storage tracing. Do not keep searching the Program image for PCM.
+3. **App/device content layer:** app-side creation/import/export and `SendingProjectPreprocessor` are mapped; device CMS
+   receive/metadata/sample handlers and waveform-record generation are mapped (`11-content-catalog-and-app.md` §6). Remaining
+   gaps: content-backend RPC/server behind `0x200806DC`/`0x200827B0` (sample-handle allocator + stored content blobs), exact
+   device content-attribute request/response semantics, exact native metadata-frame field offsets, `.Y3F` full-backup contents,
+   whether project.bin is parsed or stored opaquely in backend blobs, and hardware effect of element XML/name-parser quirks.
+4. **Factory PCM / physical NDD storage:** runtime path is traced (`+0x34` page-key transform → cache
+   `0x2028F938`/`0x113D0268` → `0x2027EA58` → `0x2027E9D8` → `0x202957A4` → lower-device method `0x2029D288` at vtable slot
+   `+0x24`); low thunks now resolve via alias mapping (`0x20060400`/`0x2006043C`/`0x20060508`), controller config gives MMIO
+   base `0x80500000` / status `0x8056xxxx`. Still unresolved: physical NDD logical-page→flash partition mapping, controller
+   register semantics, content-backend RPC, and physical medium. Local stock artifacts contain no factory PCM and no `Wave`
+   updater section; the updater format supports an optional `Wave` section (`06-flashing-pipeline.md` §10a). Closing needs a
+   complete package with a Wave section or a device flash dump plus dynamic storage trace. Do not keep searching the Program
+   image for PCM.
 5. **Remaining keybank field semantics:** bit 7 of `+0x05`; exact meanings of source/format flags `+0x07`/`+0x10`; `+0x04`;
    driver option `+0x0C` and signed-value component `+0x12`; mode-4 fields `+0x11/+0x16..+0x21`. Downstream driver callback
    implementation is the main blocker.
@@ -97,6 +110,16 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
     `Port_CoreModelStation`, `Port_ErsCoreModelStation`, `stream_ioport_sink`, `Port_UiAudioStation`, `Port_spiIrqRx`; complete
     Task #4 internal port inventory; map remaining `stream_ebus-*`/`stream_mds_source`/`stream_ioport_source`/`stream_testpgm_sink`
     bindings; distinguish variant 0 vs 1 task sets; clarify `Port_StatApplication` and per-`Model_*` wrapper semantics.
+16. **Device content backend / NDD physical layout (`11-content-catalog-and-app.md` §6):** resolve content-backend RPC server
+    behind `0x200806DC`/`0x200827B0` and sample-handle (`+0x38`) allocator; map logical NDD page/content keys to physical
+    flash partitions; decode controller config block `0x2059AA68` and register semantics `0x78..0x7B`; determine physical
+    medium and whether project.bin/encoded project blobs (kinds 1/8/9) are parsed or stored opaquely; map type-2 content-query
+    commands 11–15/21/23 to specific dictionaries and decode 28-bit metadata field.
+17. **UI/HMI open questions (`13-ui-hmi.md`):** find actual low-level panel I/O/GPIO/LED hardware mapping (do **not** treat
+    `0x203BA0A8`/`0x203B7A5C` as LED/UI — they are C++ demangler output routines); map category 3 (`fx_all`/`fx_single`) and
+    categories 26–32 encoder/slider/parameter wiring; exhaustively decode `0x200B5058` ~210-ID transition table and
+    per-screen `0x200AFD98`/`0x200B08E4` switches; verify alternate BPM/ALL/Page+Project branches and leaf control
+    value-buffer initialization/binding.
 
 ### Working rules for new agents
 

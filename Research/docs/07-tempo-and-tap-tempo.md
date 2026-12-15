@@ -95,7 +95,10 @@ Address convention: **ROM** addresses are file offsets + `0x20040000`. Code list
 | **`bpm-`** | `+0x60c` | **`+0x680`** |
 
   Other names constructed: `fx_all, fx_single, kick, snare, clap, hat1, hat2, perc1, perc2, synth1, syhtn2` (sic), `sample, sound1–4, play, solo, mute, delete, volume-, volume+, octave, length, key, scale, sampling, undo_redo, clear_fx, swing, project, advance_sound, advance_fx`. Several name strings are shared-tail pieces of longer strings; treat a name as authoritative only with its constructor.
-- Panel object = `mgr[7]` (singleton via `FUN_20128254`; **confirmed by the offset matches above**).
+- Panel object = `mgr[7]` (singleton via `FUN_20128254`; **confirmed by the offset matches above**). Session-5 UI/HMI analysis
+  documents the full input-control table, 63-control category map, parallel LED/widget tree, listener-list dispatch, UI-state
+  block masks/gates (`0x200B05D4`, `0x200B0FD0`, `0x200B02D0`), and screen state machine in `13-ui-hmi.md`; ALL+BPM+ metronome
+  toggle is confirmed statically as row `0x25` (`00 00 25`).
 
 ### 11d-8. The BPM handler (tempo UI) — the key finding
 

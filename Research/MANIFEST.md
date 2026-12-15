@@ -15,5 +15,6 @@
 | §§11b–11c | `docs/research-history.md` |
 | Session 5 Y3S/content/static-analysis notes | `docs/03-asset-tables.md`, `docs/05-midi-sysex.md`, `docs/07-tempo-and-tap-tempo.md`, `docs/08-open-questions.md`, `docs/10-Y3S-spec.md`, `docs/11-content-catalog-and-app.md` |
 | Session 5 DSP/SWP70 architecture | `docs/12-dsp-swp70.md` (cross-refs `02-program-image.md`) |
+| Session 5 UI/HMI architecture | `docs/13-ui-hmi.md` (corrects `04-runtime-architecture.md` §8a–8d) |
 
 The original section headings and technical text are retained within the destination files. This mapping is intended to make future updates easier without discarding the original investigation trail.
