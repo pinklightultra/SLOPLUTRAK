@@ -19,3 +19,20 @@ From the official MIDI Data List PDF, independently corroborated by jaeggerr/seq
 - **Tempo** lives in the "Project Common" block: `ah=30 am=40 al=76`, 2 data bytes, 14-bit value split as 7-bit MSB/LSB (`value = (byte1<<7)|byte2`), range 5–300, default `00 78` = 120.
 - Example, 120 BPM: `F0 43 10 7F 1C 0C 30 40 76 00 78 F7` — confirmed working on real hardware by a third party.
 - Firmware code path now traced in full, session 2–3 — see §11b/§11c below.
+
+### Firmware note — Tempo receive/emit paths and CMS device filter [STATIC]
+
+- **Internal manager publishing** (`set_param(mgr, 0x29, bpm)`) writes through the embedded producer port at `mgr+0x3C` with
+  default **source 1** (`stream_mms_sink`), goes through router `0x20135F84`, and bypasses the CMS device filter
+  (`source == 1` is accepted immediately).
+- **External MIDI input** uses the function `0x201126B4` / task `0x20091A28` (external MMS/I/O bridge) type-4 port bound to
+  `stream_mms_sink` with default source byte **4**. It passes the CMS device filter at `0x201CD508`.
+- **CMS device filter** byte is at `CMScontents+0x818` (`paramBlock+0x71C`), derived from **"MIDI Device Number"** property
+  ID `0x1C` (`0x2018C6AC` group `+0x78`, descriptor table `0x104EF0D4`, default `0x10`). Selector table `0x103804E0` maps:
+  - `0..15` → filter matches that device nibble
+  - `0x10` → `0x7F` = accept all devices
+  - `0x11` → `0xFF` = reject (unless parsed device byte is `0xFF`, which is always accepted)
+  The filter setter `0x201CA6D4` is reached via `0x201A43F8` (tail branch at `0x201A4418`), triggered by observer
+  `S+0xE0` (slot 2 `0x20197E9C` → `0x201C6900`) on property ID `0x1C` notification. Runtime settings reset
+  `0x202586D8(P3, notify=1)` applies defaults; exact boot ordering vs. external MIDI arrival remains a dynamic check.
+- Detailed Tempo chain and addresses: `07-tempo-and-tap-tempo.md` §11e.

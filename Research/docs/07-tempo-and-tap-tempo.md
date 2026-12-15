@@ -428,54 +428,107 @@ router 0x20135f84
   `0x2018C478`) to the global **`Model_PerformanceParameter`**, sets property ID `1` (`*(u16*)(model+0xFE)=1`), and calls
   the `param16` property setter slot `+0xA4` = `0x2023A1A8`.
 
-**Observer link:** the BPM handler `mgr[0x23]` constructor `0x200BCF10` registers observer `handler+0x38` (vtable
-`0x10337758`) on this same model property (`model+0xF8` observer list). Observer slot 2 = `0x200BCEEC`: when the
-notification phase selector `r3 == 1`, it reads the u16 from `r2` and calls `0x200BCE94(handler, value)`, which stores the new
-value into BPM handler `+0x48` and `+0x40` and calls `apply` `0x200BCAC8` for UI refresh. The full property-setter observer
-notification loop (`0x2023A1A8` → `0x203C66B8` → `0x2008533C`) was not stepped instruction-by-instruction, but the shape
-strongly matches this callback path.
+**Observer notification chain — confirmed instruction-level [STATIC]:**
 
-### Device-filter conflict for external MIDI [STATIC; unresolved]
+```
+0x201D903C -> wrapper setter 0x2023A1A8
+  -> context via slot+0x44 (0x20084E68) -> 0x2008533C
+  -> 0x20242C04 / 0x2008517C -> 0x2023CEA8
+  -> 0x203C6200 / 0x20085AB0 -> observer dispatch 0x2023E964 (slot+0x94)
+```
 
-`0x201CD508` applies a device filter **after parsing and before dispatch**:
+- Parent-context flag `[parent+0x5C] & 1` is set to `1` by constructor `0x2024B0F4`, enabling notification.
+- `0x2023E964` walks the observer list at `P+0xF8` (`wrapper+0x20`) and calls each observer's slot 2 with
+  `(observer, wrapper, value_ptr, r3 = propertyID = 1)`.
+- **BPM UI observer:** `mgr[0x23]` constructor `0x200BCF10` registers `handler+0x38` (vtable `0x10337758`) on the list.
+  Slot 2 = `0x200BCEEC`: on `r3 == 1` it reads the u16 from `r2` and calls `0x200BCE94(handler, value)`, updating handler
+  `+0x40`/`+0x48` and calling `apply` `0x200BCAC8` for UI refresh.
+- **Timing observer:** registered via `0x200D0A38` at `0x2013C83C`, vtable `0x1033B958`, slot 2 = `0x2013A1A8`. On
+  `r3 == 1` it reads the clock object from `[observer+8]` and tail-calls `0x2013E8D8(clock, bpm)`.
+- Additional property-1 reactions: another observer path (`vtable 0x1033F9A8`, slot 2 `0x20197E0C → 0x201C1B08`) checks model
+  property `0x12` and calls `0x201AAC30`; manual notify loops exist at `0x201C851C` (property 1) and `0x201B1E98`
+  (property 0). These are separate from the normal setter/CMS path and only partially characterized.
+
+### Live clock update — immediate mid-playback change [STATIC]
+
+- `0x2013A1A8 → 0x2013E8D8` runs **immediately** on a tempo property-ID-1 notification.
+- `0x2013E8D8` computes `60,000,000 / bpm` via `0x203998F0` and stores the period at **`clock+0x28`**.
+  - If `clock+0x38 == 0`, it also rebuilds the 24-entry table at `clock+0x4C` and tail-calls `0x2013E84C` to rebuild
+    derived tables at `clock+0x148...`.
+  - If `clock+0x38 != 0`, it returns after updating `clock+0x28`; the running timing path reads `clock+0x28` dynamically in
+    `0x2013E6C8` (`ldr [r4,#0x28]` at `0x2013E6EC`).
+- Transport/state helpers `0x2013E978` and `0x2013EABC` also fetch property 1 via the getter and call `0x2013E8D8` at
+  `0x2013EAB4`/`0x2013EBB0`.
+
+Thus a mid-playback tempo change updates the timing state immediately and the next timing tick uses the new period; no
+stop/restart or transport event is required **[STATIC]**. Audible/sequencer behavior still warrants hardware confirmation.
+
+### CMS device-filter conflict — resolved statically [STATIC]
+
+The filter byte is absolute `CMScontents+0x818` (equivalently `paramBlock+0x71C` in `0x201CD508`), initialized to `0xFF` by
+`0x201CA55C`. `0x201CD508` applies it after parsing and before dispatch:
 
 - `source == 1` → accepted immediately.
 - Else if parsed device byte == `0xFF` → accepted.
-- Else read `[paramBlock+0x71C]` (absolute CMS contents `+0x818`), initialized to `0xFF` by `0x201CA55C`:
+- Else filter value:
   - `0x7F` = accept all devices,
   - `0xFF` = reject with error 3,
   - `0..0x0F` = device nibble must match, else error 4.
 
-For the standard Tempo packet `F0 43 10 7F 1C 0C 30 40 76 … F7`, the parsed device nibble is `0`. The filter setter
-`0x201CA6D4` exists but has **no direct BL caller, literal-pool pointer, movw/movt reference, or vtable reference** in the
-image — it appears statically dead/unused.
+**Correction:** setter `0x201CA6D4` is **not** dead. `0x201A43F8` tail-branches to it at `0x201A4418` (after adding
+`B+0xFC`). Selector table at `0x103804E0` maps selectors `0..0x11` to `{0x00..0x0F, 0x7F, 0xFF}`.
 
-Meanwhile:
+- Trigger source: service object `S` (0x148 bytes, factory `0x2018C078`, ctor `0x2019AAF0`) has observer `S+0xE0` built in
+  `0x2019A63C`, vtable `0x1033FCC0`. Its slot 2 `0x20197E9C` invokes slot `+0x14` = `0x201C6900`; for `r3 == 0x1C`,
+  `0x201C6900` calls `0x201A43F8([obs+4]=B, byte_value)`.
+- That observer is registered on `P3+0x78`, where `P3 = 0x2018C6AC(B)` (size `0x318`, ctor `0x20257BF0`, vtable `0x10351B00`,
+  property descriptor table `0x104EF0D4`). Descriptor ID `0x1C` is **`"MIDI Device Number"`** with default byte at
+  descriptor `+0xB` = **`0x10`**.
+- Runtime reset/init `0x202586D8(P3, notify=1)` loops all property IDs in group `+0x78` (`0..0x1D`), reads each descriptor
+  default via slot `+0xF0`, and calls generic property setter `0x2008533C` with the notify flag. Runtime callers passing
+  `notify=1` include `0x201BD960` and `0x201BDB5C`; the model constructor calls it with `notify=0`.
 
-- the manager UI emitter port `mgr+0x3C` has port type byte `1`; when it publishes `set_param` SysEx to `stream_mms_sink`,
-  the publisher uses the default source = port type `1`, so the router → CMS path receives **source 1** and bypasses the filter;
-- a separate external-side module port (created at `0x20114C10`, bound to `stream_mms_sink` at `0x2011486C`) has port type
-  byte **`4`**. Router `0x20135F84` treats source `4` specially (address filter `0x20135EB0`, no IOPort echo), consistent
-  with external MIDI input.
+**Result:** after a runtime settings reset/load, ID `0x1C` default `0x10` maps through `0x103804E0[0x10]` to **`0x7F` =
+accept-all devices**, not `0xFF`. Selecting device number `0..15` sets the filter to that low nibble; selector `0x11` maps to
+`0xFF` (reject). Therefore an external `source=4` standard Tempo packet with device nibble `0` is accepted under the
+default/accept-all setting or device 0, and rejected only when the configured MIDI Device Number excludes it. Exact runtime
+ordering of the settings load relative to external MIDI arrival remains `[STATIC-INFERRED]` and warrants a dynamic check.
 
-**Conflict:** the public MIDI Data List / repo notes say external Tempo SysEx works on hardware, but by static reading an
-external `source=4` standard Tempo packet would be rejected by the default `0xFF` filter before reaching the handler.
-Unresolved possibilities: external MIDI reaches the router/CMS with source `1` in the accepted path; the filter byte is
-changed at runtime by a mechanism not found statically; or the effective external packet/filter condition differs. Runtime
-observation of the source byte entering `0x201CD508` and the value at `paramBlock+0x71C` is needed if external SysEx
-behavior matters.
+### Type-4 external port identity [STATIC]
 
-### Tap-tempo relevance
+- Task setup entry: `0x100822B4` = ROM **`0x201126B4`** (task configured at `0x20091A28`, 10 ms period). Factory `0x201126B4`
+  allocates the `0x1C` object constructed by `0x20112904` (vtable `0x10339630`).
+- Constructor calls `0x201146EC`; that constructs the type-4 port at `0x20114C24`, vtable `0x10339788`, default source byte
+  `+0x2C = 4`, stored via global `0x1101F9AC` (mirrored to `0x11021A00`).
+- Port name method `0x20114314` copies global string `0x1101F990`, initialized at `0x20116464` to **`"stream_mms_sink"`**.
+  Binding occurs at `0x2011486C` via `0x203C6208`/`0x20086CA0`/`0x20081038`.
+- A separate `CallbackBridge` object is bound nearby at `0x20114828` using global `0x1101F9A0`; do not conflate it with the
+  type-4 port binding.
+- Router-side receiver for this stream is the listener with vtable `0x1033BC38` (ctor `0x2013D93C`), whose SysEx slot
+  `0x2013D8B4` calls router `0x20135F84`.
 
-- The internal `set_param(mgr, 0x29, bpm)` / `bump` path uses source `1` through `stream_mms_sink` → router → CMS handler →
-  `Model_PerformanceParameter` property 1. This is strongly consistent with updating the same authoritative tempo property
-  observed by the BPM UI and consumed by the timing subsystem; confidence is **medium-high** that `set_param` changes real
-  device tempo via the CMS loopback, not just broadcasting SysEx.
-- For **external** inbound Tempo SysEx, the consumer chain is identified, but whether the standard external packet passes the
-  CMS device filter remains the key open point.
+The binary has no human-readable module label; functionally this is an external MMS/I/O bridge task.
 
-**Remaining unknowns:** full observer-notification instruction trace; whether the live clock re-reads property 1 immediately
-on a mid-playback tempo change versus at the next state/clock event; resolution of the external-MIDI device-filter conflict;
-exact name/label of the module containing the type-4 `stream_mms_sink` port (task entry `0x201126B4` neighborhood). The
-earlier parameter-table row `0x29` remains the outbound/manager addressing row; property ID `1` is the inner model property
-namespace.
+### Internal `set_param` path and correction to port wording [STATIC, high confidence]
+
+- Correction: **`mgr+0x3C` is the embedded producer port** (vtable `0x103372C8`), not the property setter. The manager
+  observer/property-setter object is at **`mgr+0xF0`** (vtable `0x10337368`); its field `+8` points to `mgr+0x3C`.
+- Manager ctor `0x200AC1E4` constructs `mgr+0x3C` via `0x203C62A8`, sets vtable `0x103372C8`, sets port default source
+  `[mgr+0x68] = 1`, and binds it using global string `0x11002D3C`, initialized at `0x200B2804` from literal `0x1035BF2C` =
+  `"stream_mms_sink"`.
+- `set_param(mgr,0x29,bpm)` (`0x200A8C50 → 0x200A870C`) notifies manager observer `mgr+0xF0`; its case-4 encoder
+  (`0x200A84EC`; helper `0x200A83F4`) builds `F0 43 10 7F 1C 0C 30 40 76 …` and writes to `mgr+0x3C` via
+  `0x203C6460` = `0x200875B4`. With source argument 0, the publisher uses default source = `1`.
+- Path: `mgr+0x3C` (`stream_mms_sink`, source 1) → listener `0x2013D8B4` → router `0x20135F84` → source-1 path bypasses the
+  address filter and is forwarded to `stream_cms_sink` → CMS endpoint `0x201A982C → 0x201A4F1C → 0x201CD508` (`source==1`
+  accepted immediately) → `0x201CD450 → 0x201CB644 → 0x20261388` → handler `0x201E3DD4 → 0x201D903C` → property 1 →
+  clock/BPM observers.
+
+This strongly supports `set_param` updating the same authoritative tempo property through the CMS loopback, not merely
+broadcasting SysEx; hardware confirmation of U3 remains appropriate **[HW]**. The earlier parameter-table row `0x29` remains
+the outbound/manager addressing row; property ID `1` is the inner model property namespace.
+
+**Remaining uncertainty:** hardware confirmation of U3/audible timing behavior; runtime boot ordering of the settings
+`0x202586D8(P3,1)` relative to external MIDI; exact human-readable module/task label (absent from the binary); secondary
+property-1 consumer `0x201C1B08 → 0x201AAC30` and manual-notify switch handlers (`0x201C8208`, `0x201B193C`) only partially
+characterized.

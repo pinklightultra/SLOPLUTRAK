@@ -24,10 +24,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
   templates/placeholder explanation, `SendingProjectPreprocessor`, `ReplaceDuplicateUuids`, `.Y3S/.Y3P/.Y3F`, and native
   file-transfer SysEx framing/chunking mapped.
 - **Expansion `.Y3P` format (`10-Y3S-spec.md` §13):** project XML/bin layout, slots, layout variants, overlap metrics.
-- **Tempo/MIDI:** session-5 static trace finds the live tempo property (`Model_PerformanceParameter+0xD8`, property ID 1),
-  clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and inbound Tempo SysEx consumer chain (CMS parser → `0x201D903C` →
-  property 1 → BPM-handler observer); see `07-tempo-and-tap-tempo.md` §11e. A static CMS device-filter conflict remains for
-  external MIDI vs. hardware-confirmed public behavior.
+- **Tempo/MIDI:** session-5 static trace resolves the live tempo property (`Model_PerformanceParameter+0xD8`, property ID 1),
+  instruction-level setter/observer chain, immediate clock update (`60,000,000 / BPM` at `0x2013E8D8`), inbound Tempo SysEx
+  chain, internal `set_param` source-1 loopback, and the CMS device-filter conflict (`MIDI Device Number` ID `0x1C` default
+  `0x10 → 0x7F` accept-all; setter `0x201CA6D4` is live via `0x201A43F8`); see `07-tempo-and-tap-tempo.md` §11e. Hardware
+  confirmation of audible tempo changes remains appropriate.
 
 ### Highest-priority open questions
 
@@ -51,10 +52,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
    implementation is the main blocker.
 6. **Multiple waveforms per Sound:** test proposed `waveform0/1`, sample counter, and element-block layout on hardware;
    confirm whether sample file naming is as inferred.
-7. **Tempo / tap-tempo follow-ups:** live tempo property, clock consumer, and inbound Tempo parser/dispatch are mapped
-   (`07-tempo-and-tap-tempo.md` §11e). Still open: instruction-level observer callback confirmation, whether live clock
-   re-schedules immediately on mid-playback changes, CMS device-filter conflict for external `source=4` vs hardware-confirmed
-   external Tempo SysEx, and hardware confirmation (U3).
+7. **Tempo / tap-tempo follow-ups:** live tempo property, instruction-level observer chain, immediate clock update,
+   inbound Tempo parser/dispatch, external source-4 port identity, and CMS device-filter behavior are statically mapped
+   (`07-tempo-and-tap-tempo.md` §11e). Still open: hardware confirmation of audible/sequencer tempo behavior (U3), dynamic
+   check of boot/settings reset ordering relative to external MIDI arrival, and partially characterized secondary property-1
+   consumer/manual-notify handlers (`0x201C1B08 → 0x201AAC30`, `0x201C8208`, `0x201B193C`).
 8. **Limits and rates:** test non-44.1 kHz sample rates, max sample length, max waveforms/samples per package; static rate
    table lists `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`.
 9. **App packaging/import rules:** largely resolved (see `11-content-catalog-and-app.md` §4/§5); remaining app quirks listed

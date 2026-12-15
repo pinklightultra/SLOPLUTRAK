@@ -16,9 +16,9 @@ This repository is a working research reference, not a claim that every observat
 - A local research corpus of official content packages was analyzed for format variation (`11-content-catalog-and-app.md`);
   corpus/package files are not stored in this repository. `.Y3P` project structure, slot mapping, sound-layout variants and
   catalog overlap metrics are documented in `10-Y3S-spec.md` §13.
-- Session 5 static trace identified the live tempo model property (property ID 1 at `Model_PerformanceParameter+0xD8`),
-  its clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and the inbound Tempo SysEx consumer chain into that property;
-  an unresolved CMS device-filter question remains for the external-MIDI path.
+- Session 5 static trace resolved the live tempo model property (property ID 1 at `Model_PerformanceParameter+0xD8`),
+  instruction-level observer/clock update (`60,000,000 / BPM` at `0x2013E8D8`), inbound Tempo SysEx chain, and the CMS
+  device-filter behavior (`MIDI Device Number` → filter table). Hardware confirmation of audible tempo changes remains pending.
 - Factory PCM is absent from local artifacts; runtime factory lookup is traced to a page-key/cache/block-device path, and the
   updater format is shown to support an optional `Wave` section (absent from the local stock `.PGM`).
 - App-side static analysis mapped template-driven content creation, Y3S import/receive/update, `SendingProjectPreprocessor`,
