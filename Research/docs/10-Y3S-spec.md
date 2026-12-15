@@ -210,14 +210,14 @@ real length. Do not use `+0x3C` in catalog packages to derive sample length. See
 | `+0x00`–`+0x07` | `00 00 00 00 00 00 01 51` in every file seen | [UNKNOWN] |
 | `+0x08`–`+0x27` | **Name**: four 8-byte groups, each `00` followed by 7 ASCII characters, zero-padded | [FILES] 22 characters seen working |
 | `+0x28`–`+0x15B` | Common/part parameters (effects, controllers, etc.) | [UNKNOWN] not decoded |
-| `+0x15C`–`+0x5D3` | **Eight element blocks**, 143 bytes (`0x8F`) each, starting at `0x15C` | [STATIC] see below |
+| `+0x15C`–`+0x5D3` | **Eight element blocks**, 143 bytes (`0x8F`) each, starting at `0x15C` (current layout) | [STATIC] see below |
 | `+0x5D4`–`+0x6FF` | Tail / unused bytes; observed mostly `00`/`FF` depending on the preset | [FILES] |
 
 Name example: `gamelan midhigh_edit01` is stored as `00 "gamelan"  00 " midhig"  00 "h_edit0"  00 "1"`.
 
 ### Element blocks
 
-**Correction from static analysis of all 2,032 firmware presets and the app `sound.bin` [STATIC]:** the element geometry is
+**Correction from static analysis of all 2,032 firmware presets and the app `sound.bin` [STATIC]:** the current element geometry is
 **eight blocks of 143 bytes (`0x8F`)**, not seven blocks of 141 bytes. Element *k* (`k = 0..7`) starts at:
 
 ```
@@ -228,7 +228,17 @@ The block bytes follow the SysEx `41 ep xx` address order for most fields, with 
 and some reserved fields omitted/reordered. The earlier pattern observations (`40 00 40 40 00 00 7F 01 7F` at `+0x0B..+0x13`
 and the envelope-velocity/key-follow sequence) still hold, but at the 143-byte stride.
 
-**The wave field [FILES] / [STATIC]:** a **u16 at `block_base(k) + 0x8C`**, i.e. `0x1E8 + 0x8F * k`.
+**Older/alternate layouts [FILES]:** expansion project archives show three variants (see section 13):
+
+* **Older compact 141-byte layout:** eight blocks of `0x8D` (`141`) bytes starting at `0x15D` (data through `0x5C4`, long `FF`
+  starts at `0x5C5`). The wave u16 sits at `0x1E8 + 0x8D * k` (equivalently `block_base(k) + 0x8B`); unused element value is
+  `0x0000` rather than `0x0001`. 146 project sound files use this variant. The earlier notes' `0x1E8 + 141*k` wave position
+  was correct for this older layout; the mistake was describing it as seven blocks and using the wrong block base.
+* **Short/alternate layout:** data ends around `0x1E3` then `0xFF`; no recognizable eight-element wave table. 26 project sound
+  files use it (23 match catalog type-3 DX packages, 2 unmatched, 1 type-2); likely a DX/FM voice representation **[INFERRED]**.
+
+**The wave field [FILES] / [STATIC]:** in the current 143-byte layout it is a **u16 at `block_base(k) + 0x8C`**, i.e.
+`0x1E8 + 0x8F * k`. In the older 141-byte layout it is at `0x1E8 + 0x8D * k`.
 
 | Value | Meaning |
 | --- | --- |
@@ -246,8 +256,9 @@ and the envelope-velocity/key-follow sequence) still hold, but at the 143-byte s
 
 ### Envelope [STATIC]
 
-The amplitude, pitch, and filter envelopes are stored inside each element block. Offsets below are relative to `block_base(k)`;
-for element 0 add `0x15C`.
+The amplitude, pitch, and filter envelopes are stored inside each element block. Offsets below are relative to `block_base(k)`
+for the current **143-byte layout**; for element 0 add `0x15C`. The relative offsets have not been independently re-verified
+for the older 141-byte layout.
 
 **AEG (amp envelope):**
 
@@ -418,9 +429,12 @@ Static session-5 findings added to the earlier layout work:
    `+0x30` (tests E and F) is still pending.
 2. **`+0x38`:** resolved as a **user content/sample lookup handle**, not a checksum (§4, §11). What remains open is the exact generator /
    storage table on the importer side, and whether an arbitrary/incorrect handle is rejected on import.
-3. **Several waveforms** in one Sound: sample file naming and the corrected **eight element blocks** (§6). The 141-byte/7-element model was
-   wrong; whether the importer accepts multiple waveform files is still untested.
-4. **Envelope bytes:** AEG/PEG/FEG offsets are mapped (§6, [STATIC]); exact signed scaling of compressed PEG/FEG levels remains inferred.
+3. **Several waveforms** in one Sound: sample file naming and the corrected **eight element blocks** (§6). The old 141-byte/7-element
+   model was wrong; 141-byte blocks do exist as an **older eight-block variant**. Whether the importer accepts multiple local waveform
+   files in one Sound is still untested (project sounds show multiple active elements, mostly factory refs, but no sound in the
+   project corpus references more than one bundled local waveform).
+4. **Envelope bytes:** AEG/PEG/FEG offsets are mapped for the current 143-byte layout (§6, [STATIC]); exact signed scaling of
+   compressed PEG/FEG levels remains inferred, and relative offsets for the older 141-byte layout need separate verification.
 5. **Semantics of remaining keybank fields:** `+0x04`, `+0x05`, `+0x07`, `+0x0C`, `+0x10`, `+0x11`, `+0x12`, `+0x14`, `+0x22/+0x23`, and the
    alternate `+0x0E == 4` branch fields are read but not yet semantically named.
 6. **Limits:** maximum sample length, accepted sample rates beyond 44.1 kHz, maximum samples per package. The static rate table lists
@@ -429,6 +443,14 @@ Static session-5 findings added to the earlier layout work:
 7. **Stored element head:** how the wave u16 relates to Element Assign / Wave Select / Wave Number remains unresolved.
 8. **Import/storage layer:** Y3S/XML/ZIP import and the assignment of `+0x38` / `+0x2C` / `+0x30` are not in the Program image; they live
    in the app/device storage layer.
+9. **`.Y3P` project format (§13):** meaning of the post-name header region (`0x04..0x5F` in older serializers), fixed project settings
+   block `0x60..0xD67` (tempo at `0x69` is inferred), and the arrangement/pattern region `0x4E00..0x10D000` are undecoded.
+10. **Project sound-layout variants:** cause of old 141-byte vs current 143-byte element-block variants and the `project.bin` slot
+    repacking; exact element-slot semantics; DX/FM short-record format (~`0x1E3` bytes).
+11. **Project external references:** some project XMLs reference sound/element ContentNumbers not present in the archive (likely
+    factory/external installed content); resolution rules are unknown.
+12. **Minimal project generation:** whether hardware accepts a template-preserved project with edited name/tempo/slots, and whether
+    a valid pattern/arrangement region is required.
 
 ---
 
@@ -452,3 +474,98 @@ found in the Program image. In firmware records `+0x38` is `FFFFFFFF`.
 * **Catalog corpus:** 6,383 sample-bearing sound packages and 40 expansion `.Y3P` project packs from the local research corpus; see `11-content-catalog-and-app.md`.
 * **Reference docs:** `jaeggerr/seqtrak-docs` (SysEx parameter table, Wave List) and TweakTrak (`tweaktrak.ibiza.dev`) for the element parameter groups.
 * Loop variants A–D (section 1) were produced by editing only record bytes of the gamelan patch and importing each on a unit.
+
+---
+
+## 13. `.Y3P` expansion project archives [FILES]
+
+The 40 local expansion project archives are flat-root zips (no enclosing folder). Every archive contains a fixed-size
+`project.bin` of **1,101,825 bytes (`0x10D001`)**, a `project.xml` (~1.2–1.3 KB), and numbered records:
+
+| Record | Files | Count across 40 packs | Notes |
+| --- | --- | ---: | --- |
+| project | `project.bin`, `project.xml` | 2 per pack | always present |
+| sound | `soundN.bin/.xml` | 419 pairs | N contiguous from 0; 6–51 per pack |
+| element | `elementN.bin/.xml` | 236 pairs | N contiguous; 0–7 per pack; absent in 2 packs |
+| waveform | `waveformN.bin/.xml` | 569 pairs | N contiguous; 7–55 per pack |
+| sample | `sampleK.bin/.xml` | 1,102 pairs | K contiguous; exactly one per keybank |
+
+### `project.xml`
+
+All 40 use UTF-8 BOM + `encoding="utf-8"` (other XMLs in the archive use `encoding="UTF-8"` without BOM). Fields:
+`UUID`, `Order`, `Tag1`, `Tag2`, `Commercial` (always `false`), `Part01SoundNumber`…`Part11SoundNumber`,
+`Element1SampleNumber`…`Element8SampleNumber`, `Name`, `CompatibleVersion`, `CreatedDate`.
+
+- `Part01..Part10SoundNumber` are **local sound XML `ContentNumber` values**, mapped in order to Part slots 1–10
+  (Part 11 is always `0`).
+- `Element1..Element7SampleNumber` reference local element XML ContentNumbers; `Element8SampleNumber` is `0` (12 packs) or
+  `16383` (28 packs), i.e. a none/end sentinel.
+- Nine packs reference external sound/element ContentNumbers not present in the archive (46 unique values); none match local
+  individual-package XML ContentNumbers either. Likely factory/external installed content **[UNKNOWN]**.
+- `CompatibleVersion` is 1 (32 packs) or 0 (8). Names often carry trailing zero-width-space/control-like characters.
+- Project UUID is separate from the catalog `pack_id` and was not found in `project.bin`.
+
+### `project.bin`
+
+| Range | Contents | Confidence |
+| --- | --- | --- |
+| `0x0000`–`0x0003` | constant `00 00 00 A8` header/version-like dword | [FILES] |
+| `0x0004`–`0x005F` | variable project name encoding; older packs also have trailing bytes (`62 00 0B` triplets), newer ones zero-pad to `0x60` | name codec [FILES]; blob [UNKNOWN] |
+| `0x0060`–`0x0D67` | mostly fixed project-setting block, sparse non-zero fields; byte at `0x69` is 83–172 and strongly suggests BPM | [FILES]/[INFERRED] tempo |
+| `0x0D68 + 0x5C5*k`, `k=0..9` | **10 sound/part slots**, each 1,477 (`0x5C5`) bytes, in `Part01..Part10` order; each begins with a `sound.bin`-style header/name and mostly matches the corresponding `soundN.bin` | [FILES] |
+| `0x4901 + 0x75*k`, `k=0..7` | **8 element slots**, each 117 (`0x75`) bytes, beginning `00 00 00 71` + element name; matches corresponding `elementN.bin` prefix | [FILES] |
+| `0x4CA9`–`0x4DFF` | `0xFF` padding in inspected example | [FILES] |
+| `0x4E00`–`~0x10D000` | sparse sequencer/pattern/arrangement data with `0xFF`; not decoded | [UNKNOWN] |
+
+Name encoding uses chunks of up to 7 ASCII characters in 8-byte groups. Full 7-char chunks have leading `0x00`. In older packs,
+partial tail chunks use leading mask `(1 << (7 - r)) - 1` followed by `r` chars (`PHASMA 1` → `00 "PHASMA "` + `3F "1"`);
+some newer packs instead write `00` + NUL-padded tail. The bytes immediately following the name in older packs are undecoded.
+
+For older 141-byte-element `sound.bin` files, the `0x5C5` project slot is byte-identical to `sound.bin[0:0x5C5]`. For 143-byte
+sounds, `project.bin` stores a differing/repacked form (e.g. `159d752a` differs from `sound0.bin` at `0x160` and all element
+blocks); whether this is a serializer conversion or stale voice data is **[UNKNOWN]**.
+
+### Project sound/waveform pairing
+
+- Sound files inside projects use the three layout variants described in section 6: old/compact 141-byte (146 sounds), current
+  143-byte (247), short/DX-like (~`0x1E3`, 26).
+- Project-local wave references follow the same rule: **wave XML ContentNumber − 8192** at the element wave field (verified for
+  334 refs across 212+ sounds). 595 refs are in `1..8191`, likely factory/external wave numbers.
+- All 569 project waveform files: **533 stereo** (`count=2`, 132 bytes, `+0x0B=02`) and **36 mono** (`count=1`, 68 bytes,
+  `+0x0B=01`); 1,102 total keybanks/samples. Sample numbering runs in `(waveformN index, keybank)` order in all 40 packs;
+  `sampleK.xml` ContentNumber/keybank/DataSize links are complete and consistent.
+- All 1,102 project keybank records have rate `44100`, `+0x0F=1` one-shot, `+0x13=1` user, `+0x2C=0`, `+0x34=0`, and **correct
+  file-derived lengths**: `+0x30 = DataSize/2 − 1`, `+0x3C = DataSize/2`. This differs from the placeholder `26463/26464` seen in
+  most individual catalog packages (`11-content-catalog-and-app.md`), explaining why only 13 of 567 unique project waveform-bin
+  hashes match individual catalog waveform bins.
+- `+0x38` takes 158 distinct values across 1,102 records; stereo left/right always differ, and the same waveform gets a different
+  value in project vs. individual packages. This is consistent with an importer/project-assigned content handle; the generator is
+  still unknown.
+
+### Relationship to individual packages
+
+Across the 419 project sounds, 303/419 UUIDs occur in the individual corpus and 116 are project-only (9 packs; 51 in `BLANKFOR.MS`).
+Matched sounds are renumbered/reordered/renamed locally: 244/303 have a different XML ContentNumber, 268/303 a different Order, and
+only 82/303 have byte-identical `sound.bin`. Sample PCM is heavily reused: 1,078/1,102 sample files match corpus hashes
+(1,035/1,059 unique hashes). Project XML `pack_contents` metadata is a roster/bundle list, not an archive manifest: 1,816 roster
+entries across the 40 packs contain only 493 sound/element UUIDs present in the archives, while the rest are extra individual
+packages associated with the pack.
+
+### Generation/modification notes
+
+Template editing is feasible while preserving a valid project layout:
+
+- Keep `project.bin` exactly `0x10D001` bytes; preserve `0x60..0xD67` and the pattern region unless deliberately copying a valid
+  template. Header dword `00 00 00 A8`, name at `0x04`, tempo byte at `0x69`.
+- `project.xml` `PartkkSoundNumber` should match the desired local sound XML ContentNumber, and `project.bin` slot `0x0D68 + 0x5C5*(k-1)`
+  should contain the matching sound record; similarly for element XML ContentNumbers and slots `0x4901 + 0x75*(k-1)`.
+- For custom packages: waveform ContentNumber ≥ 8192, sound element wave field = ContentNumber − 8192, sample XML
+  `WaveformNumber` = waveform ContentNumber, sample numbering in `(waveform index, keybank)` order, and `+0x30 = DataSize/2−1`,
+  `+0x3C = DataSize/2` for project-style records.
+- Building a project completely from scratch is not yet validated: the header region, full settings block, pattern schema,
+  element-slot semantics, `+0x38` derivation, external reference resolution, layout-variant selection, and DX short format remain
+  unknown. Safest path is template editing plus hardware testing.
+
+The two type-3 archives with project files (`HARD TECHNO 1`, `80KIDZ`) have exactly the same XML/binary structure as type-1
+archives; catalog `type` does not imply a different archive format. The other 136 type-3 catalog entries are metadata bundles of
+individual sounds (no project archive); see `11-content-catalog-and-app.md`.

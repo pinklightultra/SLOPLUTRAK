@@ -47,6 +47,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
    table lists `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`.
 9. **App packaging/import rules:** statically inspect the Windows app's non-secret packing/import logic for content-number
    rewriting and XML handling (acquisition/auth details intentionally omitted).
+10. **Expansion `.Y3P` project format:** basic structure is decoded (`10-Y3S-spec.md` §13), but remain open: post-name
+    header blob `0x04..0x5F`, full settings block `0x60..0xD67`, arrangement/pattern region `0x4E00..0x10D000`, source/cause
+    of old 141-byte vs current 143-byte sound layouts and project slot repacking, DX/FM short-record format, element-slot
+    semantics, external ContentNumber resolution, `+0x38` derivation in project records, and whether hardware accepts a
+    template-preserved project with edited name/tempo/slots.
 
 ### Working rules for new agents
 

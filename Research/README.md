@@ -14,7 +14,8 @@ This repository is a working research reference, not a claim that every observat
   envelope offsets; resolved the keybank `+0x2C/+0x30/+0x34/+0x38/+0x3C` roles; mapped the factory wave DB accessors and
   confirmed factory PCM is outside the Program image.
 - A local research corpus of official content packages was analyzed for format variation (`11-content-catalog-and-app.md`);
-  corpus/package files are not stored in this repository.
+  corpus/package files are not stored in this repository. `.Y3P` project structure, slot mapping, sound-layout variants and
+  catalog overlap metrics are documented in `10-Y3S-spec.md` §13.
 - Session 5 static trace identified the live tempo model property (property ID 1 at `Model_PerformanceParameter+0xD8`),
   its clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and the inbound Tempo SysEx consumer chain into that property;
   an unresolved CMS device-filter question remains for the external-MIDI path.

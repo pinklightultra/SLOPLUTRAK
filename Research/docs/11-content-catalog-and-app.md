@@ -53,14 +53,29 @@ File-set patterns observed across the corpus:
 
 A local corpus of **40 expansion project archives** (`.Y3P`) was also examined:
 
-- 38 are catalog type 1 and 2 are catalog type 3.
-- Each archive contains numbered `waveformN.bin/.xml`, `sampleN.bin/.xml`, `soundN.bin/.xml`, plus `project.bin/.xml`.
-- Extracted project content: **569 `waveform*.bin`** files and **1,102 `sample*.bin`** files.
-- The 569 waveform files collapse to **567 unique SHA-256 hashes** (two duplicate pairs).
-- These expansion waveforms are largely disjoint from the individual sound-package waveform records: 563 of the 567 unique
-  expansion waveform hashes do not occur among the individual Synth sound packages.
-- The remaining 136 entries in the pack catalog are type 3 sound collections with no project archive; their constituent
-  sounds are covered by the individual sound packages above.
+- 38 are catalog type 1 and 2 are catalog type 3. The two type-3 archives have the same structure as type-1 archives;
+  catalog `type` is not an archive-format discriminant.
+- Each archive contains flat-root numbered `waveformN.bin/.xml`, `sampleN.bin/.xml`, `soundN.bin/.xml`,
+  optional `elementN.bin/.xml`, plus fixed-size `project.bin` (`0x10D001`) and `project.xml`.
+- Extracted project content: **419 sound pairs, 236 element pairs, 569 `waveform*.bin` files and 1,102 `sample*.bin` files**
+  across the 40 packs. Full structure/layout notes are in `10-Y3S-spec.md` §13.
+- The 569 waveform files collapse to **567 unique SHA-256 hashes** (two duplicate pairs). Only 13/567 unique project
+  waveform-bin hashes match individual-corpus waveform hashes—mostly because project records carry corrected file-derived
+  lengths while most individual catalog packages have placeholder lengths. (Compared with the 298 sample-backed Synth packages
+  alone, 563/567 are absent.)
+- Project waveforms are 533 stereo and 36 mono. Their 1,102 keybank records all have `+0x30 = DataSize/2 − 1` and
+  `+0x3C = DataSize/2`, unlike the individual-corpus placeholder anomaly.
+- Project sounds overlap heavily with individual sounds: **303/419** project sound UUIDs occur in the individual corpus,
+  116 are project-only; 244/303 matched sounds have a different XML ContentNumber, 268/303 a different Order, and only
+  82/303 have byte-identical `sound.bin`. Sample PCM reuse is very high: 1,078/1,102 project sample files match individual
+  sample hashes (1,035/1,059 unique hashes).
+- `pack_contents` in catalog metadata is a roster/bundle list, not a zip manifest: across the 40 project archives it lists
+  1,816 entries, of which only 493 sound/element UUIDs are in the zips; the other 1,323 are extra associated individual packages.
+- The remaining **136 catalog entries are type-3 sound collections with no project archive**. They are metadata bundles solely:
+  each lists 8–59 `pack_contents` (4,733 unique sound UUIDs total, all present in the individual corpus; 3,477 Drum,
+  1,074 Sampler, 182 Synth, no DX). These UUIDs are disjoint from the 40 project packs' roster UUIDs and cover the remainder of
+  the 6,486 individual packages. Presence of a project archive flag/file—not catalog `type`—determines whether a `.Y3P`
+  project exists.
 
 ## 3. Stock app / template assets
 
