@@ -15,4 +15,5 @@
 - [UI/HMI architecture](13-ui-hmi.md)
 - [Voice, sample-playback, and audio-engine integration](14-voice-sample-engine.md)
 - [Hardware validation test plan](15-hardware-validation.md)
+- [Sequencer and project engine architecture](16-sequencer-project-engine.md)
 - [Research history and superseded hypotheses](research-history.md)

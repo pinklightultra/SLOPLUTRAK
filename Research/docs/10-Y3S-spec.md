@@ -740,16 +740,19 @@ Static session-5 findings added to the earlier layout work:
    parser** — the app converts to binary CMS frames. Remaining gaps: content-backend RPC/server behind `0x200806DC`/`0x200827B0`
    (sample-handle allocator and stored content blobs), device content-attribute request/response semantics, exact native
    metadata-frame field offsets, `.Y3F` contents, and hardware impact of element XML/name quirks.
-9. **`.Y3P` project format (§13):** meaning of the post-name header region (`0x04..0x5F` in older serializers), fixed project settings
-   block `0x60..0xD67` (tempo at `0x69` is inferred), and the arrangement/pattern region `0x4E00..0x10D000` are undecoded.
-10. **Project sound-layout variants:** cause of old 141-byte vs current 143-byte element-block variants and the `project.bin` slot
-    repacking; exact element-slot semantics; DX/FM short-record format (~`0x1E3` bytes). The Program image has no fixed
-    `project.bin` serializer/parser; device CMS receives project metadata (`b8=6`, handler `0x2026590C`) including project fields
-    and trailing encoded blobs (kinds 1/8/9), so whether the backend parses `project.bin` or stores it opaquely remains open.
+9. **`.Y3P` project format (§13, `16-sequencer-project-engine.md`):** canonical layout, name/bit codec, Song scenes, 11×6 pattern
+   slots, `STrk`/`NTrk`/`DTrk` event/step encodings, track blocks/drum-kit overlay and sound/element slot framing are decoded.
+   Remaining unknowns: `0x6C..0x73` settings meanings, whether `project+0x69` BPM feeds live tempo on device, 7 TLV records and
+   8×7 scale semantics, track header/chord-body roles, short sound slot fields, element slot tail IDs, exact F0 subtype
+   normalization/timing grid details.
+10. **Project sound-layout variants:** cause of old 141-byte vs current 143-byte element-block variants and the repacking of
+    143-byte sounds into `project.bin` full slots; short `0x1E3` sound-file/short-slot variant fields; whether project slot
+    repacking is a serializer conversion or stale data. The Program image has no whole-project parser/serializer and stores the
+    canonical `0x10D000` buffer in content pools; app handles the file bit-codec.
 11. **Project external references:** some project XMLs reference sound/element ContentNumbers not present in the archive (likely
     factory/external installed content); resolution rules are unknown.
-12. **Minimal project generation:** whether hardware accepts a template-preserved project with edited name/tempo/slots, and whether
-    a valid pattern/arrangement region is required.
+12. **Minimal project generation:** whether hardware accepts a template-preserved project with edited name/tempo/slots/Song
+    scenes/patterns; app preprocessing can patch waveform/drum references, but full pattern edits/roundtrip need hardware tests.
 13. **App-side quirks:** verify effect of `ElementData(XElement)` ignoring `<MainCategory>`/`<Type>`, the element name reader
     decoding only `0x4D` bytes (≈67 ASCII chars) after writing up to 77, `.Y3F` full-backup contents, and native metadata-frame
     field layouts / device content-attribute request-response semantics.
@@ -816,23 +819,37 @@ All 40 use UTF-8 BOM + `encoding="utf-8"` (other XMLs in the archive use `encodi
 
 ### `project.bin`
 
+PC `project.bin` is fixed-size `0x10D001` bytes. `0x0000..0x4DFF` is plaintext header/settings/slots; the
+`0x4E00..0x10CFFF` Song+pattern region is **bit-scrambled** in the file and decoded by the app's 7-bit block codec
+(one mask/high-bit byte + seven low-7 payload bytes per 8-byte group): `Skip(...,0x5B6F)` for the canonical 0x108000
+sequence region and `Skip(...,0x5925)` for the 0x108200 Song+pattern region. Full canonical-format details are in
+**`16-sequencer-project-engine.md`**.
+
+Canonical in-RAM buffer is `0x10D000` bytes:
+
 | Range | Contents | Confidence |
 | --- | --- | --- |
-| `0x0000`–`0x0003` | constant `00 00 00 A8` header/version-like dword | [FILES] |
-| `0x0004`–`0x005F` | variable project name encoding; older packs also have trailing bytes (`62 00 0B` triplets), newer ones zero-pad to `0x60` | name codec [FILES]; blob [UNKNOWN] |
-| `0x0060`–`0x0D67` | mostly fixed project-setting block, sparse non-zero fields; byte at `0x69` is 83–172 and strongly suggests BPM | [FILES]/[INFERRED] tempo |
-| `0x0D68 + 0x5C5*k`, `k=0..9` | **10 sound/part slots**, each 1,477 (`0x5C5`) bytes, in `Part01..Part10` order; each begins with a `sound.bin`-style header/name and mostly matches the corresponding `soundN.bin` | [FILES] |
-| `0x4901 + 0x75*k`, `k=0..7` | **8 element slots**, each 117 (`0x75`) bytes, beginning `00 00 00 71` + element name; matches corresponding `elementN.bin` prefix | [FILES] |
-| `0x4CA9`–`0x4DFF` | `0xFF` padding in inspected example | [FILES] |
-| `0x4E00`–`~0x10D000` | sparse sequencer/pattern/arrangement data with `0xFF`; not decoded | [UNKNOWN] |
+| `0x0000`–`0x0003` | constant `00 00 00 A8` | [FILES] |
+| `0x0004`–`0x005F` | project **name field, 92 bytes**, 7-bit block codec (same codec as text fields), NUL padded; trailing E2 80 8B-like encoded chars are U+200B text | [FILES]/[APP] |
+| `0x0060`–`0x0068` | zero | [FILES] |
+| `0x0069`–`0x006A` | **u16 LE tempo/BPM** (observed 83..172); firmware consumer not located — live performance model is authoritative | [FILES]/[STATIC-INFERRED] |
+| `0x006B`–`0x0073` | small settings bytes (`0x6B=0x40`, variable fields `0x6C..0x72`, `0x73=0`) | [FILES]; semantics partly unresolved |
+| `0x0074`–`0x00AB` | **8×7 scale-note table** (56 bytes, MIDI-note rows) | [FILES] |
+| `0x00AC`–`0x0244` | **7 TLV records**: `u32 BE length` + payload; lengths `61,62,60,60,60,60,18`; mostly u16 LE parameter arrays | [FILES] |
+| `0x0245`–`0x0248` | **u32 BE trackCount = 11** | [FILES]/firmware |
+| `0x024C`–`0x0CD2` | **11 track blocks × `0xF5`** (header, 8×28-byte chord/scale bodies, drum-kit nibble overlay at `0x25E + track*0xF9 + elem*0x1C`, `nibble+0x24`) | [FILES]/firmware |
+| `0x0D68`–`0x48FC` | **variable sound slots: 9×`0x5C5` + 1 short `0x1E3` + 1 final `0x5C5`** (final full slot holds project element-waveform table at `0x4520 + idx*0x8D`) | [FILES]/firmware |
+| `0x48FD`–`0x4900` | `00 00 00 08` element count/header | [FILES] |
+| `0x4901`–`0x4CA8` | **8 element slots × `0x75`** (`u32 BE 0x71` length + 113-byte payload; 24-byte coded name at `+4`; tail IDs `+0x6D..0x74`) | [FILES] |
+| `0x4CA9`–`0x4DFF` | `0xFF` padding | [FILES] |
+| `0x4E00`–`0x4FFF` | **Song header** (`"Song"`, length, scene count, 24-byte scene records with pattern indices/masks) | firmware |
+| `0x5000`–`0x10CFFF` | **11 tracks × 6 patterns × `0x4000`** (`STrk`/`DTrk`/`NTrk`, PPQ 480; event/step encodings in doc 16) | firmware |
 
-Name encoding uses chunks of up to 7 ASCII characters in 8-byte groups. Full 7-char chunks have leading `0x00`. In older packs,
-partial tail chunks use leading mask `(1 << (7 - r)) - 1` followed by `r` chars (`PHASMA 1` → `00 "PHASMA "` + `3F "1"`);
-some newer packs instead write `00` + NUL-padded tail. The bytes immediately following the name in older packs are undecoded.
-
-For older 141-byte-element `sound.bin` files, the `0x5C5` project slot is byte-identical to `sound.bin[0:0x5C5]`. For 143-byte
-sounds, `project.bin` stores a differing/repacked form (e.g. `159d752a` differs from `sound0.bin` at `0x160` and all element
-blocks); whether this is a serializer conversion or stale voice data is **[UNKNOWN]**.
+**Correction:** the earlier “10 contiguous `0x5C5` slots” and “unknown 0x4E00 region” descriptions are superseded. Sound-slot
+walk is variable per firmware `FUN_202704C4` (full when slot dword 0 == 0 and `slot+0x159` u16 BE == 8; otherwise short `0x1E3`).
+Name fields use the 8-byte block codec, not custom partial masks; trailing `62 00 0B` bytes are encoded text characters.
+For older 141-byte-element `sound.bin` files, the `0x5C5` project slot is byte-identical to `sound.bin[0:0x5C5]`; 143-byte
+sounds are stored in a repacked form (serializer/stale-data cause still partly unresolved).
 
 ### Project sound/waveform pairing
 
@@ -865,13 +882,16 @@ packages associated with the pack.
 
 Template editing is feasible while preserving a valid project layout:
 
-- Keep `project.bin` exactly `0x10D001` bytes; preserve `0x60..0xD67` and the pattern region unless deliberately copying a valid
-  template. Header dword `00 00 00 A8`, name at `0x04`, tempo byte at `0x69`.
-- `project.xml` `PartkkSoundNumber` should match the desired local sound XML ContentNumber, and `project.bin` slot `0x0D68 + 0x5C5*(k-1)`
-  should contain the matching sound record; similarly for element XML ContentNumbers and slots `0x4901 + 0x75*(k-1)`.
-- For custom packages: waveform ContentNumber ≥ 8192, sound element wave field = ContentNumber − 8192, sample XML
+- Keep `project.bin` exactly `0x10D001` bytes; preserve `0x60..0x4DFF` and the scrambled Song/pattern region unless deliberately
+  copying/modifying a valid template. Header dword `00 00 00 A8`, 92-byte coded name at `0x04`, tempo u16 LE at `0x69`
+  (inferred), variable sound slots `9×0x5C5 + 1×0x1E3 + 1×0x5C5`, element slots `8×0x75`.
+- `project.xml` `PartkkSoundNumber` should match the desired local sound XML ContentNumber; app preprocessing handles content
+  renumbering, slot waveform patches (`0x0F50 + slot*0x5C5`, element table `0x4520 + idx*0x8D`), and drum-kit nibbles.
+- For custom packages: waveform ContentNumber ≥ 8192, sound element wave field = ContentNumber & 0x1FFF, sample XML
   `WaveformNumber` = waveform ContentNumber, sample numbering in `(waveform index, keybank)` order, and `+0x30 = DataSize/2−1`,
   `+0x3C = DataSize/2` for project-style records.
+- Song/pattern region canonical encodings (`Song` scenes, `STrk` 128×70 steps, `NTrk`/`DTrk` VLQ events, drum-kit overlay) are
+  documented in `16-sequencer-project-engine.md`; the PC file stores that region bit-scrambled via the 7-bit block codec.
 - App-side project send preprocessing is confirmed (§8): it deletes Element 8, renumbers user sounds from `0x1800` and elements
   from `0x600`, remaps/deletes chains already present on the device, patches `project.bin` sound-slot waveform fields
   (`0x0F50 + slot*0x5C5`), element waveform table (`0x4520 + idx*0x8D`) and drum-kit nibble table

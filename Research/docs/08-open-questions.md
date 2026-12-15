@@ -61,6 +61,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
   external F8 clock injection, full clock object layout (`0x2013F07C`, 24-entry interval table, external sync fallback
   >1000 ms, FA/FB/FC transport), precise fragment framing/reassembly, transfer body layouts for project/sound/element/
   waveform/sample, `(01,21,00)` status ack protocol, and CMS `b8=0x10` content-attribute/remove/favorite/UUID opcodes.
+- **Sequencer/project engine (`16-sequencer-project-engine.md`, `10-Y3S-spec.md` §13):** decoded PC project bit-scrambled
+  Song/pattern region via 7-bit block codec; canonical 0x10D000 layout, 92-byte coded project name, Song header/scenes,
+  11 track blocks + drum-kit nibble overlay, variable 9×0x5C5 + 1×0x1E3 + 1×0x5C5 sound slots, 8×0x75 element slots,
+  11×6×0x4000 pattern region with `STrk` 128×70 step payloads and `NTrk`/`DTrk` VLQ event streams, plus playback/transport/
+  mute-solo routing addresses.
 
 ### Highest-priority open questions
 
@@ -97,11 +102,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
    table lists `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`.
 9. **App packaging/import rules:** largely resolved (see `11-content-catalog-and-app.md` §4/§5); remaining app quirks listed
    under item 3 / `10-Y3S-spec.md` §10.
-10. **Expansion `.Y3P` project format:** structure decoded (`10-Y3S-spec.md` §13), but remain open: post-name header blob
-    `0x04..0x5F`, full settings block `0x60..0xD67`, arrangement/pattern region `0x4E00..0x10D000`, 141-byte type-`0x89`
-    overlap padding confirmation, project slot repacking cause, DX/FM short-record format, element-slot semantics, external
-    ContentNumber resolution, `+0x38` derivation in project records, and whether hardware accepts a template-preserved project
-    with edited name/tempo/slots.
+10. **Expansion `.Y3P` project format:** structure mostly decoded (`10-Y3S-spec.md` §13, `16-sequencer-project-engine.md`).
+    Remaining open: `0x6C..0x73` settings semantics; whether `project+0x69` BPM feeds live tempo; 7 TLV records/8×7 scale
+    semantics; track header/chord-body roles; short `0x1E3` sound slot fields; element-slot tail IDs; F0 subtype
+    normalization/timing grid details; 141-byte type-`0x89` overlap confirmation; 143-byte slot repacking cause; external
+    ContentNumber resolution; `+0x38` project-record handling; hardware acceptance of edited Song/pattern/template projects.
 11. **Type-`0x89` 141-byte project layout:** confirm reliable read/write formula (block bases `0x15C + 0x8D*k`, wave u16 at
     `0x1E8 + 0x8D*k`, high byte coinciding with next block byte 0 for `k<7`) via edited projects/tools and hardware playback.
 12. **SysEx dispatch gaps (`05-midi-sysex.md` §11a):** resolve the 9 table rows not matched by inbound paths (`01 20 00`,
@@ -140,6 +145,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
     MIDI; isolate periodic caller of internal scheduler method `0x2014B46C`; bind engine flags `+0x450/+0x454/+0x459` to
     semantics (`Startup Count`/sync/transport); map `(01,22,00)` handler `0x20262420` and content kind `type6`; resolve app
     `ContentsSender` static selector exact bytes and `b10=0` vs `b10=4` rename/name pairing.
+20. **Sequencer/project open questions (`16-sequencer-project-engine.md`):** decode project setting fields `0x6C..0x73`, 7 TLV
+    records and 8×7 scale table; map track header/routing/mute fields and chord-body semantics; inspect short sound slot fields,
+    element tail IDs, and Part-number persistence on non-DTrk tracks; verify `0xF0` subtype normalization/timing grid/swing;
+    confirm Song/pattern canonical vs PC file bit-codec roundtrip; determine whether `project+0x69` BPM reaches live tempo model;
+    decode exact whole-project serialization path (firmware stores canonical buffer in content pools).
 
 ### Working rules for new agents
 

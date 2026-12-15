@@ -173,6 +173,14 @@ Use synthetic sustained tone or existing controlled patch; vary one field per te
 | R05 | Med | Edit project.bin arrangement region `0x4E00..` | High-risk/unknown; only after good backups; document failure/success |
 | R06 | Low | Export/import round-trip unchanged project | Confirm exact preservation/re-serialization of project.bin |
 | R07 | Low | Test external content references in project XML (ContentNumbers not in archive) | Determine resolution/failure behavior |
+| R08 | Low | Round-trip project name with 92-byte 7-bit block codec / U+200B-like characters | Verify export/import preserves or normalizes coded name/control chars |
+| R09 | Med | Inspect/export project after editing 9 full + 1 short + final full sound-slot layout | Confirm variable slot walk and short-slot behavior; do not overwrite final element-waveform slot |
+| R10 | Low | Inspect 8 element slots (`0x75` each, length `0x71`) and tail IDs | Verify names, lengths, and whether tail IDs affect references |
+| R11 | Low | Compare track-block headers and drum-kit nibble table for DTrk vs STrk projects | Confirm track 0..6 DTrk content-number nibble decoding and STrk overlap behavior |
+| R12 | Low | Edit Song scene pattern indices/masks and scene-length override; re-import | Verify scenes, pattern selection, mute/mask behavior on playback |
+| R13 | Low | Create/edit STrk 128-step patterns and NTrk/DTrk events; export/import | Verify 70-byte step payload fields, event lengths, PPQ480 quantization, swing |
+| R14 | Low | Modify `project.bin` `0x69` tempo u16 vs live device tempo; export/re-import | Determine whether stored tempo feeds live model or is only project metadata |
+| R15 | Med | Export project with custom pattern/arrangement and compare canonical vs PC bit-scrambled region | Confirm app 7-bit block codec roundtrip and firmware canonical-buffer behavior |
 
 ## 7. MIDI/SysEx protocol and content-attribute tests
 

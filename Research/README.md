@@ -35,6 +35,9 @@ This repository is a working research reference, not a claim that every observat
 - MIDI router/address-filter/listener dispatch, clock/transport architecture, fragment/body layouts, status acks, and
   content-attribute opcodes are documented in `05-midi-sysex.md` §11c, `07-tempo-and-tap-tempo.md` §11e, and
   `11-content-catalog-and-app.md` §5.
+- Sequencer/project architecture (`16-sequencer-project-engine.md`): PC project bit-scramble codec, canonical 0x10D000
+  layout, Song/scenes, 11 track blocks/drum-kit overlay, variable sound/element slots, `STrk`/`NTrk`/`DTrk` pattern
+  encodings, and playback/transport/mute routing are documented.
 
 ## Where to start
 
@@ -55,6 +58,7 @@ This repository is a working research reference, not a claim that every observat
 | [13 — UI/HMI architecture](docs/13-ui-hmi.md) | Panel controls, LED/widget tree, listeners, gates, UI state/screens, control-to-parameter map |
 | [14 — Voice/sample engine](docs/14-voice-sample-engine.md) | High/low voice structs, zone/descriptor parsing, cache/storage, pitch/commit/driver boundary |
 | [15 — Hardware validation test plan](docs/15-hardware-validation.md) | Comprehensive hands-on test list for sound import, format fields, MIDI/SysEx, UI, audio, projects |
+| [16 — Sequencer and project engine](docs/16-sequencer-project-engine.md) | Project bit-codec/layout, Song/scenes, track blocks, STrk/NTrk/DTrk events, drum-kit/playback |
 | [Research history](docs/research-history.md) | Superseded hypotheses and session findings retained for provenance |
 
 ## Confidence and provenance
