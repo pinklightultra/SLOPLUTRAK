@@ -13,7 +13,7 @@
 
 ## 5. Code vs. data layout
 
-**Confirmed, corrected once.** Function density (from a corrected-base Ghidra export) is dense from `0x20000000` through roughly `0x20400000`, then drops to near-zero. The executable OS occupies roughly the first **4 MB** of the image (an earlier estimate of 3.7 MB / file offset `0x3a0000` was based on a stale pre-correction export and slightly undercounts — re-verify the real boundary from a fresh function list before trusting any "code region" cutoff). The remaining ~60 MB is non-code resources, but **not sample/waveform PCM**: sections 6/7 are sparse `8Z33 FactorySet` metadata/parameter images and sections 3–5 contain a 64 KB `DSPX09` firmware blob. No dense PCM region exists in the Program image (see below).
+**Confirmed, corrected once.** Function density (from a corrected-base Ghidra export) is dense from `0x20000000` through roughly `0x20400000`, then drops to near-zero. The executable OS occupies roughly the first **4 MB** of the image (an earlier estimate of 3.7 MB / file offset `0x3a0000` was based on a stale pre-correction export and slightly undercounts — re-verify the real boundary from a fresh function list before trusting any "code region" cutoff). The remaining ~60 MB is non-code resources, but **not sample/waveform PCM**: sections 6/7 are sparse `8Z33 FactorySet` metadata/parameter images and sections 3–5 contain DSPX09 firmware/parameter sections (`12-dsp-swp70.md`). No dense PCM region exists in the Program image (see below).
 
 **Section table (confirmed, file offset `0x80`, 14×16-byte records):** the image's own prologue declares the real memory layout as multiple distinct address-space regions, not one flat `file_offset = VA − 0x20040000` mapping:
 
@@ -22,7 +22,7 @@
 | 0 | 0x04 | 0x20000000 | 0x40000 | absent from image (reserved window) |
 | 1 | 0x05 | 0x20040400 | 0xfbfc00 (15.75 MB) | **Main** — file `0x400..0xFC0000`; code + most data tables |
 | 2 | 0x11 | 0x21000000 | 0x7f0000 (7.94 MB) | file `0xFC0000..0x17B0000`; preset table at `0xFC0000` (`2032 × 0x700` to `0x1339000`); extra region `0x16C0000..0x1710000` holds `10 × 0x700` sound records, `9 × 0x700` `PHhd` records and `392 × 0x200` metadata/name records |
-| 3–5 | 0x18–0x1a | 0x217f0000+ | 64 KB total | file `0x17B0000..0x17C0000`; `DSPX09` firmware blob |
+| 3–5 | 0x18–0x1a | 0x217f0000+ | 0x4000 + 0x1000 + 0xB000 | file `0x17B0000..0x17C0000`; DSPX09 Firmware (id 0x18/lookup 0x118) + two DSPX09 Parameter scenes (0x19/0x119, 0x1A/0x11A); see `12-dsp-swp70.md` |
 | 6 | 0x20 | 0x21800000 | 0x1400000 (20 MB) | file `0x17C0000..0x2BC0000`; sparse `8Z33 FactorySet` metadata/parameter image (~`0x33k` bytes/MB neither `00` nor `FF`) |
 | 7 | 0x21 | 0x22c00000 | 0x1400000 (20 MB) | file `0x2BC0000..0x3FC0000`; second `8Z33 FactorySet` sparse image, nearly identical to rec 6 |
 | 8 | 0x07 | 0x20008000 | 0x38000 | overlaps reserved window; alias/no extra file bytes |

@@ -468,8 +468,8 @@ effect is not runtime-verified.
 | Range | Contents |
 | --- | --- |
 | `+0x000..+0x003` | constant header/tag `00 00 00 71` |
-| `+0x004..+0x03B` | name: 7 × 8-byte groups (same `00`+7-ASCII encoding as `sound.bin`) |
-| `+0x03C..+0x06C` | zeros/reserved (rare bytes at `+0x69..+0x6A` in 3 files) |
+| `+0x004..+0x062` | name field: 95-byte 7-bit encoded field (per app writer; typical names use 7 × 8-byte `00`+7-ASCII groups, rest zero-padded) |
+| `+0x063..+0x06C` | zeros/reserved (rare bytes at `+0x69..+0x6A` in 3 files) |
 | `+0x06D..+0x073` | opaque 7-byte header; default `FF FF FF 00 50 AC 00` in 1,380/1,424 files (44 variants; semantics unresolved) |
 | `+0x074..+0x101` | **one element block** using the same relative field offsets as a `sound.bin` element block (type byte at file `0x78` = `0x89`; wave u16 at file **`0x100`**) |
 | `+0x102..+0x1FF` | `FF` padding (element block logical bytes 0..0x8D; block `+0x8E` is padding `FF`) |

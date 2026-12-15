@@ -29,6 +29,12 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
   chain, internal `set_param` source-1 loopback, and the CMS device-filter conflict (`MIDI Device Number` ID `0x1C` default
   `0x10 → 0x7F` accept-all; setter `0x201CA6D4` is live via `0x201A43F8`); see `07-tempo-and-tap-tempo.md` §11e. Hardware
   confirmation of audible tempo changes remains appropriate.
+- **Complete SysEx dispatch (`05-midi-sysex.md` §11a):** engine parser vs CMS consumers, generic two-root handler trees +
+  fallback submaps, handler vtable ABI, size/value decoders, owner-context getters, and model-property mapping recovered for
+  204/205 generic rows; 290-row table coverage classified (205 generic + 48 special + 28 engine + 9 gap/mismatch).
+- **DSPX09/SWP70 architecture (`12-dsp-swp70.md`):** three Program sections identified (DSPX firmware + two parameter scenes),
+  resource lookup/loaders `0x203552D0`/`0x20355288`/`0x203550C8`, SWP70 register/memory map and low-RAM accessors, effect-type
+  tables/algorithm module ranges, filter labels, and tone-generator modules mapped.
 
 ### Highest-priority open questions
 
@@ -68,6 +74,13 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
     with edited name/tempo/slots.
 11. **Type-`0x89` 141-byte project layout:** confirm reliable read/write formula (block bases `0x15C + 0x8D*k`, wave u16 at
     `0x1E8 + 0x8D*k`, high byte coinciding with next block byte 0 for `k<7`) via edited projects/tools and hardware playback.
+12. **SysEx dispatch gaps (`05-midi-sysex.md` §11a):** resolve the 9 table rows not matched by inbound paths (`01 20 00`,
+    `16 00 03/04/05`, `64 00 07`, `23/27/73/74` with `am=0x70`); classify all 42 `ah=01 am=10` al-switch handlers; verify
+    engine-parser vs CMS source-dependent overlap (`30/31/41/48/49` blocks) with full-router emulation or hardware.
+13. **DSP/SWP70 open questions (`12-dsp-swp70.md`):** decode DSPX09 upload record op/field semantics; determine Parameter
+    scene 4 vs 5 selection condition (`0x2012D61C` flag); map effect-type IDs → effect names/buses and runtime bus assignment;
+    prove numeric Y3S `Filter Type` byte → filter label/index mapping; map 8 AWM2 elements to SWP70 channels/registers and
+    sample-playback mixing pipeline. Requires SWP70/DSPX09 ISA info or hardware/dynamic register trace.
 
 ### Working rules for new agents
 

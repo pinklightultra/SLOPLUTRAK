@@ -9,7 +9,7 @@ Real SysEx traffic captured from a running unit while pressing panel buttons. Ge
 - **Addresses `01 10 2D`, `01 10 2E`, `01 10 36`** also appear on both Page-press and BPM-press captures, with multi-byte payloads. These look like generic UI/display-state telemetry (possibly “active page index”) rather than anything button- or tempo-specific — noisy, deprioritized.
 - The `01 10` block itself does **not** appear in the documented “Parameter Base Address” table (System/Bulk Control/Project Common/Project Track/Sound Common/.../SAMPLER Sample) — it's an undocumented address space, likely ephemeral/live transport-and-UI state rather than a saveable project parameter.
 
-**Negative result, worth recording:** searched the full 64 MB image for both confirmed address triples (`01 10 21` and `30 40 76`) as contiguous literal bytes. Tempo: zero hits anywhere. Record: 4 hits, all confirmed false positives (coincidental matches inside real ARM32 instruction encodings in the early, non-Thumb part of the code region). Conclusion: the firmware does **not** store these wire-format addresses as contiguous byte triples; the big dispatchers (§8a/8b) key on a compact single-byte internal ID (0–75ish), so there must be a translation step between wire address and internal ID that isn't a simple 3-byte table — possibly split fields (block ID as one unit, offset as another) or a computed mapping rather than a flat lookup. 2-byte block-ID searches (`01 10`, `30 40` in both byte orders) were tried and are far too common (hundreds to thousands of hits) to isolate anything without a better-constrained search. Not pursued further for now.
+**Negative result, worth recording:** searched the full 64 MB image for both confirmed address triples (`01 10 21` and `30 40 76`) as contiguous literal bytes. Tempo: zero hits anywhere. Record: 4 hits, all confirmed false positives (coincidental matches inside real ARM32 instruction encodings in the early, non-Thumb part of the code region). Conclusion: the firmware does **not** store these wire-format addresses as contiguous byte triples. **Session 5 update:** the actual translation is a tree-based `(ah, am) → al` handler dispatch (§11a), not a flat single-byte ID table.
 
 ## 11. MIDI / SysEx protocol (external reference, confirmed)
 
@@ -36,3 +36,106 @@ From the official MIDI Data List PDF, independently corroborated by jaeggerr/seq
   `S+0xE0` (slot 2 `0x20197E9C` → `0x201C6900`) on property ID `0x1C` notification. Runtime settings reset
   `0x202586D8(P3, notify=1)` applies defaults; exact boot ordering vs. external MIDI arrival remains a dynamic check.
 - Detailed Tempo chain and addresses: `07-tempo-and-tap-tempo.md` §11e.
+
+## 11a. SysEx parameter dispatch architecture [STATIC]
+
+Session 5 mapped the parameter dispatch tree and handler ABI. This supersedes the earlier assumption that wire addresses map
+through a flat single-byte internal ID table.
+
+### Two inbound consumers
+
+Behind router `0x20135F84` there are two independent inbound consumers:
+
+1. **Engine raw parser `0x20147F0C`** (via `0x20136028`), pre-parsed by `0x20145F4C` with raw-packet handler tables at
+   `0x1035D948`/`DA18`/`DA9C`/`DD60`/`DF60` etc. It owns much of the Song/performance domain (`ah=70..77`, `22..27`, parts
+   of `30/31/41/48/49`). If it returns `0` (handled), the router stops there.
+2. **CMS contents-service path:** `0x2021E620` parser → event type 1 → device filter `0x201CD508` → `0x201CD450` →
+   `0x201CB644` special cases → generic tree dispatch `0x20261388`. Only packets not consumed by the engine parser reach
+   this path (e.g. Tempo `30 40 76`, because the engine prefilter returns `0xFF` for `30 40`).
+
+`0x201CB644` handles dedicated branches before the generic tree: `ah=0x01` (`am` high nibble `0x10` → al switch
+`0x201CAA34`; explicit `01 30/31/32/33/34`), `ah=0x18` → `0x201CB45C`, exact-address specials (`16 00`, `64 00 06`,
+`00 60 06`, `00 86 00`, `00 61/62 ...` with multi-byte splitter `0x201CB594`).
+
+### Generic dispatch tree
+
+`0x20261388(this, ah, am, al, data_ptr)` resolves handlers through a dispatch aggregate:
+
+- key = `(ah << 8) | am`; value = 8-bit collection keyed by `al`;
+- **Root A** at `aggregate+0x64`, built by `0x20269670` (282 keys);
+- **Root B** at `aggregate+0x3E4`, built by `0x20269B0C` (255 keys);
+- fallback 16-bit tree at `aggregate+0x0C` for `(ah=0,am=0x00/0x60/0x61/0x62)` built by
+  `0x2022D778` (45), `0x2022DDEC` (16), `0x2022E044` (128), `0x2022F238` (128).
+- **Correction to §11d-1:** `0x2022E044`/`0x2022F238` are live 8-bit handler maps under `00 61`/`00 62`, not pure
+  text tables; at least `00 61 00/02` map to real model-property setters (`model+0x1A4`, IDs 3/6).
+
+Emulation of these builders recovered 1,769 inserts / 812 unique vtables / 20,464 tree entries.
+
+### Handler vtable ABI / value decoding
+
+| Vtable byte offset | Slot | Role |
+| --- | --- | --- |
+| `+0x00`/`+0x04` | 0/1 | destructors |
+| `+0x08` | 2 | **inbound wrapper**: parse value, call setter slot 6, return ack/result |
+| `+0x0C` | 3 | read/get formatting helper |
+| `+0x10` | 4 | query/response helper |
+| `+0x14` | 5 | **size validator** (all 31 unique validators return constant 1 or 2) |
+| `+0x18` | 6 | **setter**: resolve model through owner context, write embedded property wrapper(s) |
+| `+0x1C` | 7 | **getter**: mirrors setter |
+
+Size validation then `0x20260A34(data_ptr,len)` verifies `F7` sits exactly at `len`. Data decoder `0x202608A4` supports
+mode 0 (7-bit MSB-first groups, `shift=7`, `mask=0x7F`) and mode 2 (`shift=8`, `mask=0x7F`) via table `0x104F1764`.
+Of 205 generic matched rows: 149 distinct handler vtables; 129 rows use 2-byte mode-0 wrapper `0x201E3DD4`, 42 use 1-byte
+wrapper `0x201E3C90`, 6 use 2-byte mode-2 wrapper `0x201E50D0`, 28 use one-off wrappers.
+
+### Model property writes
+
+Owner context is `paramBlock+0x704`, vtable `0x1033EB58`; getter slots map to model fields:
+
+| Owner vtable offset | Getter | Returns |
+| --- | --- | --- |
+| `+0x08` | `0x201A3798` | `[owner+4]` (`paramBlock+0x708`) |
+| `+0x0C` | `0x201A37A0` | `[owner+8]` |
+| `+0x10` | `0x201A37A8` | `[owner+0xC]` |
+| `+0x14` | `0x201A37B0` | `[owner+0x10]` |
+| `+0x18` | `0x201A37B8` | `[owner+0x14]` (model used by `0x201CB644`) |
+
+Dynamic emulation of slot 6/7 resolved **204/205** generic rows: 147 write embedded model properties directly (owner getter
+`+0x08`); 14 use owner getter `+0x14` (System/global blocks); 43 go through subobject selectors (`model+0x678` for `30 50`,
+`model+0x8E0` for `31 10`/`31 20`); 1 (`41 00 08`) uses indexed table `model+0xA0`. Tempo `30 40 76` writes model `+0xD8`
+property ID 1 as documented in `07-tempo-and-tap-tempo.md` §11e. Per-row maps were produced locally as scratch metadata only
+(not committed).
+
+### 290-row parameter-table coverage
+
+| Bucket | Rows | Inbound path |
+| --- | ---: | --- |
+| Generic CMS tree | 205 | 191 via Root A; 14 via fallback (`00 00`, `00 60`, `00 61`) |
+| `ah=01 am=10` block | 42 | `0x201CB644` → `0x201CAA34` al-jump-table; per-part `am&0xF` selects part |
+| `01 31/32/33/34` | 5 | explicit branches in `0x201CB644` |
+| `18 00` | 1 | `0x201CB45C` (row `18 00 05` toggles track property at track+0x68, ID 9) |
+| `71 xx`/`77 xx` | 28 | engine raw parser `0x20145F4C` prefilter → raw handlers |
+| `23/27/73/74` with `am=0x70` | 4 | prefilter returns `0xFF`, no CMS tree key — **inbound gap / likely telemetry/outbound** |
+| `01 20 00` | 1 | no handler found — **unresolved gap** |
+| `16 00 03/04/05` | 3 | special branch checks `al=0/1/2` — **table/dispatch mismatch** |
+| `64 00 07` | 1 | special branch checks `64 00 06` — **mismatch/gap** |
+
+Per-part rows `0xEA..0x121` are emitter ranges; do not assume every row is a simple single-byte field (`41 00 08`,
+`18 00 05` are special). Blocks `30/31/41/48/49` appear in both engine parser and CMS paths; source-dependent ordering
+(`source 1/4` vs others) should be verified by full-router emulation or hardware.
+
+### Outbound vs inbound
+
+- Manager thunk `0x200A8C50` (`idx <= 0xE9` → `0x200A870C`, 60 callers) and per-part emitter `0x200A8C5C`
+  (`idx 0xEA..0x121`, 22 callers) notify observer `mgr+0xF0` (vtable `0x10337368`); its phase-4 encoder `0x200A84EC`
+  reads the 290-row runtime table at BSS `0x11128DB0`, adds part/group nibble to `am`, builds
+  `F0 43 10 7F 1C 0C ah am al data… F7`, and writes to `mgr+0x3C`. Outbound manager path covers all 290 rows uniformly.
+- Low-level builders: `0x20136078` (raw address, len ≤ 0x14-0xB), `0x20136218` (table idx ≤ 0xE9, zero data, 2 callers),
+  `0x20136370` (table idx ≤ 0x121, per-part + 7-bit value packing, 8 callers), `0x201361B4` (idx `0x120/0x121` helper),
+  plus raw-domain event emitters.
+- Inbound acceptance is **not 1:1** with the 290-row table: only 205 generic + 48 special + 28 engine = 281/290 currently
+  accounted for, with 9 mismatches/gaps as tabulated above.
+
+**Open caveats:** unresolved 9 rows; engine-vs-CMS source-dependent overlap; individual classification of the 42
+`01 10` al-switch handlers (mostly direct model/UI-state mutations); per-row property map artifacts are local scratch
+metadata only.

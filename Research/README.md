@@ -23,6 +23,8 @@ This repository is a working research reference, not a claim that every observat
   updater format is shown to support an optional `Wave` section (absent from the local stock `.PGM`).
 - App-side static analysis mapped template-driven content creation, Y3S import/receive/update, `SendingProjectPreprocessor`,
   `.Y3S/.Y3P/.Y3F` handling, and the native file-transfer SysEx framing/chunking protocol (`11-content-catalog-and-app.md` §3–5).
+- Full SysEx parameter dispatch trees/handler ABI and coverage are mapped in `05-midi-sysex.md` §11a; DSPX09/SWP70
+  firmware/parameter loaders, register map, and effects/tone-generator module architecture are in `12-dsp-swp70.md`.
 
 ## Where to start
 
@@ -39,6 +41,7 @@ This repository is a working research reference, not a claim that every observat
 | [09 — Tooling](docs/09-tooling.md) | LZSS code, Ghidra setup, address helpers, emulation workflow |
 | [10 — Y3S content package format](docs/10-Y3S-spec.md) | Loop fields, keybank records, corrected element geometry and envelope map |
 | [11 — Content package corpus and app observations](docs/11-content-catalog-and-app.md) | Package counts/types, file-set variations, corpus waveform anomalies |
+| [12 — DSPX09, SWP70, and audio/effects](docs/12-dsp-swp70.md) | DSPX sections/loaders, SWP70 registers, effects architecture, tone-generator modules |
 | [Research history](docs/research-history.md) | Superseded hypotheses and session findings retained for provenance |
 
 ## Confidence and provenance
