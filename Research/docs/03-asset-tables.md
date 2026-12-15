@@ -37,13 +37,24 @@
   - `+0x24` u32 sample rate (44100 Hz in every record checked) [STATIC]/[FILES]
   - `+0x2C` u32 loop start in 16-sample blocks [STATIC]
   - `+0x30` u32 playback/loop end index (`>> 4` and `& 0xF` split) [STATIC]
-  - `+0x34` u32 factory sample key/offset (used when `+0x13 == 0`) [STATIC]
+  - `+0x34` u32 factory page-oriented lookup key, adjusted by parser arithmetic (used when `+0x13 == 0`) [STATIC]
   - `+0x38` / `+0x3C` are `FFFFFFFF` in factory records; `+0x3C` is not read by the standard parser [STATIC]
+- **Factory lookup key transformation [STATIC]:** parser `0x202DCB74` builds a `0x3C`-byte descriptor. For factory records
+  (`+0x13 == 0`, `+0x0D == 2`), with `S = u32@+0x28`, `E = u32@+0x30`, `aligned = S & ~0x7FF`:
+  - `desc+0x0C` lookup key = `u32@+0x34 + ((E − aligned) >> 11)`
+  - `desc+0x10` = `S & 0x7FF`; `desc+0x14` = `u32@+0x2C − (aligned >> 4)`; `desc+0x18` = `(E − aligned) >> 4`
+  - source selector `desc+0x08` = `1` for factory, `2` for user when `+0x0D == 2`, else `0`.
+  For normal records `S = 0`, so the key reduces to `+0x34`.
+- **Runtime cache/storage path [STATIC]:** `0x20079C68` calls `0x2028F938(manager, voice, channel, source, key, offset)`. The cache
+  at `0x113D0268` (global context `0x113C59D8 + 0xA890`) keys entries by `(source, page key, intra-page offset)`. On a miss it calls
+  `0x2027EA58` → `0x2027E9D8` → `0x202957A4` → base-device vtable `0x2029D288`, which programs registers `0x78..0x7B` via low-level
+  thunks (unresolved from the Program image alone). The image contains an NDD/storage stack (`ndd_wvctrl_ndf.cpp`, FAT-like tables),
+  but no static mapping from `+0x34` to a physical device offset was found.
 - Records contain **no embedded name strings** — wave names (e.g. "Soprano Sax1") exist only in Yamaha's external documentation/app,
   not in firmware. Looked for and ruled out.
 - Each 64-byte record is metadata only — it does **not** contain the raw PCM. Static analysis shows factory records resolve through the
-  opaque `+0x34` key into the runtime sample-cache manager (`0x2028F938` → `0x2027EA58`); the factory PCM is not stored in the Program
-  image and its external format/location is still unknown (see `10-Y3S-spec.md` §9 and `08-open-questions.md`).
+  page-key/cache/block-storage path above; the factory PCM is not stored in the Program image, and local stock artifacts contain no
+  factory PCM container (see `10-Y3S-spec.md` §9 and `08-open-questions.md`).
 
 Static extraction artifacts from the Program image (record metadata only) were generated during this research pass; they are not
 committed here because they are derived from copyrighted firmware.

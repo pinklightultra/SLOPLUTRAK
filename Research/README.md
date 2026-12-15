@@ -19,6 +19,8 @@ This repository is a working research reference, not a claim that every observat
 - Session 5 static trace identified the live tempo model property (property ID 1 at `Model_PerformanceParameter+0xD8`),
   its clock consumer (`60,000,000 / BPM` at `0x2013E8D8`), and the inbound Tempo SysEx consumer chain into that property;
   an unresolved CMS device-filter question remains for the external-MIDI path.
+- Factory PCM is absent from local artifacts; runtime factory lookup is traced to a page-key/cache/block-device path, and the
+  updater format is shown to support an optional `Wave` section (absent from the local stock `.PGM`).
 
 ## Where to start
 

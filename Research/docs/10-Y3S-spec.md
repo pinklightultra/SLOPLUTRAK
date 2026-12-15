@@ -170,8 +170,16 @@ Those routines show:
   **[STATIC-INFERRED]**. Audible confirmation is still pending.
 - For **user records** (`+0x13 == 1`), `record+0x38` is truncated to 16 bits and passed through `0x202DCB2C` → `0x2027F890`
   into a runtime content/storage lookup; `+0x34` is ignored. It is therefore a **content/sample handle, not a PCM checksum**.
-- For **factory records** (`+0x13 == 0`), `record+0x34` is the opaque sample key passed into the runtime sample-cache manager
-  (`0x2028F938` / `0x2027EA58`); PCM is not present in the Program image (section 9).
+- For **factory records** (`+0x13 == 0`), the parser builds a `0x3C`-byte descriptor. With `S = u32@+0x28`, `E = u32@+0x30`,
+  `aligned = S & ~0x7FF` (and `+0x0D == 2`):
+  - `desc+0x0C` lookup key = `u32@+0x34 + ((E − aligned) >> 11)`;
+  - `desc+0x10 = S & 0x7FF`, `desc+0x14 = u32@+0x2C − (aligned >> 4)`, `desc+0x18 = (E − aligned) >> 4`;
+  - source selector `desc+0x08 = 1` for factory, `2` for user with `+0x0D == 2`, otherwise `0`.
+  For normal records `S = 0`, so the key reduces to `+0x34`. `0x20079C68` passes `(source, key, offset)` to sample-cache manager
+  `0x2028F938`; its cache at `0x113D0268` (context `0x113C59D8 + 0xA890`) calls `0x2027EA58` on a miss, which reaches
+  `0x2027E9D8` → `0x202957A4` → base-device vtable `0x2029D288` (registers `0x78..0x7B` via unresolved low thunks). The storage
+  stack looks NDD/block-device-like; no static mapping from `+0x34` to a physical device offset exists, and PCM is not present in
+  the Program image (section 9).
 - Recognised sample rates in the static table at ROM `0x2060F98C`: `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000,
   6000, 32000, 16000, 8000, 4000`.
 
@@ -417,9 +425,18 @@ Static session-5 findings added to the earlier layout work:
     a clean "loop off" switch for factory waves.
   * One factory decode is **disputed**: the Sax 1 zone for note 69 decodes to a loop of just 80 samples, which does not match what
     is heard. Factory loop *ends* are therefore not established from audible checks.
-* The factory PCM is not in this image (most of the 64 MB image is `0xFF` padding), and its stored format/location remains unknown.
-  The runtime factory path passes the record `+0x34` key to the sample-cache manager (`0x2028F938` → `0x2027EA58`), which resolves
-  the data outside the Program image. The 512-byte auxiliary tables are pitch lookup data, not PCM. User waves are raw 16-bit PCM.
+* **Factory PCM is not in the local artifacts [STATIC]:** no dense PCM region exists in the Program image (sections 6/7 are sparse
+  `8Z33 FactorySet` metadata/parameter images with longest non-`FF` runs ~`0xF15` bytes; sections 3–5 are a 64 KB `DSPX09` blob);
+  the app/plugin resources contain only user/demo waveform assets. The runtime path transforms `+0x34` into a page-oriented key
+  `+0x34 + ((+0x30 − aligned(+0x28)) >> 11)` and passes it through cache `0x2028F938` → `0x2027EA58` → `0x202957A4` → storage/block
+  device service `0x2029D288`; terminal low-level target thunks and runtime-populated RAM structures are not resolvable from the
+  image. The 512-byte auxiliary tables are pitch lookup data, not PCM. User waves are raw 16-bit PCM.
+* **Updater `Wave` section:** the updater container format supports a separate 128-byte-header `"Wave"` section (name at `+0x00`,
+  payload length at `+0x7C`, type-4 Wave handler `0x10002164`, init `0x100022C4`; native updater plugin masks `Boot=1`, `Program=2`,
+  `Wave=4` and managed update passes mask `6` = Program|Wave). The local stock `.PGM` contains only `Installer` and `Program`, so no
+  Wave payload is available locally; a missing Wave section is normally skipped, not an error. See `06-flashing-pipeline.md` §10a.
+  Extracting factory PCM locally would require a complete package that actually includes a Wave section or a device flash dump /
+  dynamic storage trace.
 
 ---
 

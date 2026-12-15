@@ -32,8 +32,12 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
    decode the exact signed scaling of compressed PEG/FEG level bytes.
 3. **Import/storage layer outside the Program image:** where `.Y3S`/XML/ZIP extraction happens, how it assigns `+0x38`
    content handles, `+0x2C`/`+0x30` fields, and content numbers. The Program image only reads these values.
-4. **Factory PCM location/format:** trace the runtime sample-cache manager (`0x2028F938` → `0x2027EA58`) and the source of
-   factory `+0x34` keys; PCM is not in the Program image. Do not keep searching the Program image for PCM.
+4. **Factory PCM location/format:** the runtime path is traced (`+0x34` page key with parser arithmetic → cache
+   `0x2028F938`/`0x113D0268` → `0x2027EA58` → `0x2027E9D8` → `0x202957A4` → block-device vtable `0x2029D288`), but terminal
+   low-level thunks/runtime RAM mappings are unresolved from the Program image alone. Local stock artifacts contain no factory
+   PCM and no `Wave` updater section; the updater format does support an optional `Wave` section (`06-flashing-pipeline.md` §10a).
+   Closing this needs a complete package with a Wave section or a device flash dump plus dynamic storage tracing. Do not keep
+   searching the Program image for PCM.
 5. **Remaining keybank fields:** semantic names for `+0x04`, `+0x05`, `+0x07`, `+0x0C`, `+0x10`, `+0x11`, `+0x12`, `+0x14`,
    `+0x22/+0x23`, and the alternate `+0x0E == 4` branch fields.
 6. **Multiple waveforms per Sound:** test the proposed `waveform0/1`, sample counter, and eight-element-block layout on
