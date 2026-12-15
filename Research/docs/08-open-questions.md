@@ -56,6 +56,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
   (`0x11A8C508`), voice pool/stealing, sample-cache manager `ctx+0xA890`, pitch/rate calculation, and corrected commit/driver
   boundary (`low_voice+0xD0` is descriptor pointer passed to `[driver+0x218]`; `+0xD4/+0xD8` are pitch fields).
   Corrected factory key formula to `record+0x34 + aligned/page` (not `+(E−aligned)>>11`).
+- **MIDI transport/file-transfer (`05-midi-sysex.md` §11c, `07-tempo-and-tap-tempo.md` §11e,
+  `11-content-catalog-and-app.md` §5):** mapped router source/port routing and address filter, listener slots, internal vs
+  external F8 clock injection, full clock object layout (`0x2013F07C`, 24-entry interval table, external sync fallback
+  >1000 ms, FA/FB/FC transport), precise fragment framing/reassembly, transfer body layouts for project/sound/element/
+  waveform/sample, `(01,21,00)` status ack protocol, and CMS `b8=0x10` content-attribute/remove/favorite/UUID opcodes.
 
 ### Highest-priority open questions
 
@@ -130,6 +135,11 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
     enumeration; confirm stereo/two-descriptor channel-1 path and zone-array routing; byte-exact cache-manager layout and runtime
     `manager[0]`/`manager[4]` values; tie low VTG update loop to a specific RTOS task/IRQ; decode DSPX09 upload transport
     callbacks behind `0x203550BC/C0/C4/C8`.
+19. **MIDI transport/file-transfer open questions (`05-midi-sysex.md` §11c, `07-tempo-and-tap-tempo.md` §11e):** hardware/runtime
+    verification of clock state meanings, external clock-loss timeout, audible timing/bar alignment, boot ordering vs external
+    MIDI; isolate periodic caller of internal scheduler method `0x2014B46C`; bind engine flags `+0x450/+0x454/+0x459` to
+    semantics (`Startup Count`/sync/transport); map `(01,22,00)` handler `0x20262420` and content kind `type6`; resolve app
+    `ContentsSender` static selector exact bytes and `b10=0` vs `b10=4` rename/name pairing.
 
 ### Working rules for new agents
 

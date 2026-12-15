@@ -452,19 +452,62 @@ router 0x20135f84
   property `0x12` and calls `0x201AAC30`; manual notify loops exist at `0x201C851C` (property 1) and `0x201B1E98`
   (property 0). These are separate from the normal setter/CMS path and only partially characterized.
 
-### Live clock update — immediate mid-playback change [STATIC]
+### Live clock object, sync, and transport [STATIC]
 
-- `0x2013A1A8 → 0x2013E8D8` runs **immediately** on a tempo property-ID-1 notification.
-- `0x2013E8D8` computes `60,000,000 / bpm` via `0x203998F0` and stores the period at **`clock+0x28`**.
-  - If `clock+0x38 == 0`, it also rebuilds the 24-entry table at `clock+0x4C` and tail-calls `0x2013E84C` to rebuild
-    derived tables at `clock+0x148...`.
-  - If `clock+0x38 != 0`, it returns after updating `clock+0x28`; the running timing path reads `clock+0x28` dynamically in
-    `0x2013E6C8` (`ldr [r4,#0x28]` at `0x2013E6EC`).
-- Transport/state helpers `0x2013E978` and `0x2013EABC` also fetch property 1 via the getter and call `0x2013E8D8` at
-  `0x2013EAB4`/`0x2013EBB0`.
+Clock object: ctor `0x2013F07C`, vtable `0x1033BC80`, size `0x160`; created in `0x201321BC` at module `+0x2C`, stored
+`engine+0x4C`. Fields:
 
-Thus a mid-playback tempo change updates the timing state immediately and the next timing tick uses the new period; no
-stop/restart or transport event is required **[STATIC]**. Audible/sequencer behavior still warrants hardware confirmation.
+| Offset | Meaning |
+| ---: | --- |
+| `+0x10` | model root pointer |
+| `+0x14` | transport state byte (0/1/2, init 1) |
+| `+0x18` / `+0x1C` | internal / external timing accumulators |
+| `+0x20` / `+0x24` | step/quotient output count / tick remainder |
+| `+0x28` | BPM period in µs (`60,000,000 / BPM`) |
+| `+0x2C` | fixed timing scale `0x1E0` (480) |
+| `+0x30` | current F8 tick period |
+| `+0x34` / `+0x3C` | timer / F8 timestamps (`0x20354950`) |
+| `+0x38` | **external-clock-sync/active flag** |
+| `+0x40` | external-clock timeout accumulator (ms) |
+| `+0x44` | one-shot forced internal-advance flag |
+| `+0x48` | current index in 24-entry interval ring |
+| `+0x4C..+0xAB` | 24-entry per-MIDI-clock interval table (µs, `period/24` with remainder distributed) |
+| `+0xB0..+0x13E` | 72-entry ushort timing table; `+0x140..+0x146` four ring indices; `+0x148..+0x154` accumulators/thresholds |
+| `+0x158` | capped timeout/estimator window (`3000`) |
+
+Functions:
+
+- **`0x2013E8D8(clock,bpm)`** runs immediately on tempo property-1 notification: computes `60,000,000 / bpm` via `0x203998F0`,
+  stores `+0x28`; if `+0x38 == 0` (internal mode) rebuilds the 24-entry interval table `+0x4C` and derived tables via
+  `0x2013E84C`; if external mode (`+0x38 != 0`) returns after updating `+0x28` only. Running timing reads `+0x28` dynamically in
+  `0x2013E6C8` (`ldr [r4,#0x28]` at `0x2013E6EC`).
+- **`0x2013ECF8(clock,status)`** handles external realtime only for `0xF8`:
+  - internal mode (`+0x38==0`): initializes `+0x3C/+0x40`, calls `0x2013EABC(clock,1)` (switch to external), optionally advances
+    timing;
+  - external mode (`+0x38!=0`): measures interval since `+0x3C`, writes `+0x4C[+0x48]`, updates `+0x30`/index mod 24; when
+    `+0x158 > 2999` estimates external tempo over four rolling history groups and updates model property wrapper `+0x20C`;
+    updates `+0x3C/+0x40`, calls `0x2013EABC(clock,1)` and optionally `0x2013E798`.
+- **`0x2013EBB8(clock)`** called every 10 ms by task `0x20132140`: updates elapsed/`0x2013E6C8`; in state 1, internal mode
+  advances accumulator by `elapsed*24000` using current period `+0x30` and calls `0x2013E798` at period boundaries; external mode
+  falls back to internal timing if no `F8` for **>1000 ms** (`0x2013EABC(clock,0)` loads internal Tempo property and calls
+  `0x2013E8D8`), resets `+0x18`; increments `+0x158` up to 3000 and clears `+0x44`.
+- **`0x2013EABC(clock,flag)`**: if `+0x38 != flag`, writes model property `0x12` (`0x2018C75C+0x1DC`) to flag; when switching
+  to 0 also reads `Model_PerformanceParameter` property 1 via `+0xD8` getter and calls `0x2013E8D8`; sets `+0x38=flag`; notifies
+  observers at `clock+4..+8` slot `+0x1C(obs,flag)`.
+- **`0x2013E798(clock,ticks)`** advances tick/step arithmetic, rotates observers at `clock+4..+8`, notifies timing observers.
+- **`0x2013E978(clock,newstate)`** handles state `+0x14` transitions/model property `0x12`; caller indirect/not directly found.
+- Transport helpers `0x2013E978`/`0x2013EABC` also fetch property 1 and call `0x2013E8D8` at `0x2013EAB4`/`0x2013EBB0`.
+
+**External transport `FA/FB/FC`:** `0x20137D48(engine,status,forward_to_5c,source_filter_flag)`:
+if `source_filter_flag !=0` and `[engine+0x366]!=0` drops (special `FC` checks `+0x459`/`+0x367`); `FA/FB` start parser
+`0x20142270(*(engine+0x50),0)` and set engine property `0x1D=1`; `FC` stops parser `0x20146558` and sets property `0x1D=0`;
+other statuses including `F8` forward to CMS-sink `engine+0x58` and optionally `engine+0x5C`; `F8` with `engine+0x450!=0`
+uses property `0x38`/counter `engine+0x454` for delayed auto-start (exact names inferred). Internal sequencer `F8` is injected
+through this same `0x20137D48` path by object `0x2014BD00`/method `0x2014B2F0`, not the external `0x2013ECF8` handler.
+
+Thus a mid-playback tempo change updates timing state immediately and the next tick uses the new period; no stop/restart
+event is required **[STATIC]**. Audible timing, clock state 0/1/2 meanings, external-clock-loss behavior, and boot ordering
+vs external MIDI still need hardware/runtime confirmation.
 
 ### CMS device-filter conflict — resolved statically [STATIC]
 

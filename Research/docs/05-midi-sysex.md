@@ -161,3 +161,54 @@ Panel/button handler analysis (`13-ui-hmi.md`) associates UI actions with parame
 
 The panel has 63 controls mapped to categories 0–25 plus non-button categories 26–32; gates use UI-state block mask
 `uiState+0x174+cat` (`0x200B2D10`/`0x200B1CF8`). Full control offsets/handlers: `13-ui-hmi.md`.
+
+## 11c. Router, address filter, and listener dispatch [STATIC]
+
+Router entry: `0x20135F84(engine, buf, len, source, force_forward)`.
+
+- `source == 4` (external type-4 input) first calls address filter `0x20135EB0(engine,buf,len)`; nonzero drops.
+- If `force_forward == 0`, calls engine parser `0x20147F0C(*(engine+0x50),buf,len,source)`; return `0` = consumed.
+- Routing:
+  - unhandled or `force_forward`: posts to `*(engine+0x58)` (source-2 port, vtable `0x1033B878`, bound
+    `stream_cms_sink` ↔ `stream_mms-cms_source`), then also to `*(engine+0x5c)` (source-3 port, vtable `0x1033B8C0`,
+    bound `stream_ioport_sink` ↔ `stream_mms-ioport_source`) if `source != 4`;
+  - parser-consumed and `source != 4`: posts only to `*(engine+0x5c)`;
+  - parser-consumed external (`source == 4`): no forwarding.
+- External type-4 port: object `0x20114C24`, vtable `0x10339788`, default source `+0x2C = 4`, name `stream_mms_sink`.
+
+**Listener dispatch:** listener vtable `0x1033BC38` (ctor `0x2013D93C`) has 16 populated slots:
+
+- `+0x30` (`0x2013D8B4`): SysEx → router `0x20135F84`.
+- `+0x38` (`0x2013D914`): realtime/transport; `0xFA/0xFB/0xFC` → `0x20137D48(engine,status,0,1)`, all other status bytes
+  → clock `0x2013ECF8(listener+0x40,status)`.
+- Other slots wrap engine helpers `0x2013A978`, `0x20135BE4`, `0x2013B738`, `0x2013BA04`, `0x20135D68`, `0x20135D6C`,
+  `0x2013AC34`.
+
+**Address filter `0x20135EB0`:**
+
+- Returns nonzero to drop. If `len>1 && buf[1]!=0x43` → return 0 (not filtered).
+- If `[engine+0x366] != 0`, drops qualifying short/Yamaha messages.
+- Filter entries are 6 bytes `{pat[0..2], mask[0..2]}` at `engine+0x368..0x36C`.
+- Match applies to `buf[6..8]` with OR-wildcard test `(pat|mask)==(mask|byte)`, only when `len<=2` or
+  (`len>2 && buf[2]==0x10`).
+- Config observer vtable `0x1033BAF8` slot 2 = `0x2013A82C` on model wrapper `+0x29C` (`receiveMidiBlockedParam`,
+  strings near `0x2058017C`):
+  - ID `0` (“All Midi”) sets `engine+0x366 = (*value != 0)`;
+  - ID `1` (“Reset All Midi Blocked”) clears `0x2013A82C` entries;
+  - ID `2` (“Receive SystemExclusive Blocked”) calls `0x2013A6A8(engine,u32 value)`, appending a packed 6-byte
+    pattern/mask entry.
+
+**Internal vs external clock injection:**
+
+- External MIDI realtime `0xF8` goes to clock handler `0x2013ECF8(listener+0x40,0xF8)`.
+- Internal sequencer clock object created by `0x2014BD00` (module `+0x24`, engine `+0x54`, vtable `0x1033BCA0`): periodic
+  method `0x2014B46C` calls `0x2014B2F0`, which injects virtual `F8` via
+  `0x20137D48(engine,0xF8,derived_flag,*(u8*)(obj+0x5D))` (`derived_flag = obj+0x5C ? (obj+0x5B ^ 1) : 0`). The periodic
+  caller of `0x2014B46C` was not isolated. Internal F8 is thus routed through the transport/forwarding path, not the
+  external clock-object F8 handler.
+
+Clock layout/transport details: `07-tempo-and-tap-tempo.md` §11e. Device content-transfer frame layouts and attribute opcodes:
+`11-content-catalog-and-app.md` §5/§6.
+
+**Open/caveat:** exact clock state meanings, audible timing/beat alignment, external clock loss timeout, boot ordering
+of settings reset vs external MIDI, and periodic caller of `0x2014B46C` remain unverified.

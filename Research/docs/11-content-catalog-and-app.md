@@ -148,14 +148,85 @@ The Windows native file-transfer plugin implements a receipt-driven SysEx stream
 - **Metadata:** XML is read with Windows XmlLite; filename rules map to `project.ext`, unnumbered `sound/element/waveform.ext`
   for the current type, numbered `soundN/elementN/waveformN.ext` otherwise, and `sampleN.ext`. Metadata packets use sub-opcodes
   such as `7`, `8`, `9` for ContentNumber/UUID/Name/Order/Tags/categories/waveform-number/keybank/DataSize.
-- **Sample PCM:** bytes are packed using standard MIDI 7-bit packing (one MSB byte + seven low-7-bit payload bytes, 7→8 expansion)
-  and sent in receipt-driven chunks of at most **3,000 encoded bytes** per packet (sub-opcode `0x0A`), with total chunk count,
-  chunk index, waveform number/keybank fields on the first chunk, modulo-128 checksum and `F7`.
+- **Sample PCM:** bytes are packed using standard MIDI 7-bit packing (one MSB byte + seven low-7-bit payload bytes, 7→8
+  expansion) and sent in receipt-driven chunks of at most **3,000 encoded bytes** per packet (sub-opcode `0x0A`). Chunk 0's
+  body starts with a 2-byte big-endian 14-bit **KeybankNumber** (`Body[0]<<7 | Body[1]`) followed by the continuous encoded
+  stream; chunk 0 body max 3000 (2-byte keybank + 2998 data), later chunks max 3000 data bytes. Total chunk count is
+  `ceil((encodedDataSize + 2) / 3000)`; `b9/b10` carry the 14-bit waveform number.
 - **Receive path:** on the PC side the native plugin validates checksum/frame fields, writes project/sound/element/waveform/sample
   files and reconstructs `sampleN.xml`; app-level `UpdateReceived*` then assigns UUIDs/content numbers. On the device side, the
   same frames are rebuilt into binary model/content records rather than XML/zip files (see §6).
-- **Open details:** exact field-by-field offsets of native metadata frames, complete device content-attribute request/response
-  payloads, content-backend RPC/sample-handle allocation, and `.Y3F` contents were not fully enumerated.
+- **Open details:** some app `ContentsSender` static selector bytes/rename opcode pairing (`b10=0` vs `b10=4`), content-backend
+  RPC/sample-handle allocation, and `.Y3F` contents remain partially inferred/unresolved.
+
+### Fragment framing and reassembly [STATIC]
+
+Frames carry a 4-byte fragment header at frame `B+0x0B..B+0x0E` (two 14-bit values, hi7/lo7 each): bytes 0..1 = total chunk
+count/ID, bytes 2..3 = zero-based chunk index. Reassembled body begins at `B+0x0F`. Device `0x20263AFC`:
+
+- requires capacity `>= (index+1)*3000`;
+- for index != 0 requires `index == state+0x1BE + 1`, same ID, same 3-byte command;
+- copies body to `stateBuffer + index*3000`, updates `state+0x1BC` ID, `+0x1BE` index, `+0x1C0` length;
+- returns `0` when `index+1 == total` (complete), `1` when more chunks expected, `10..13` on errors. Intermediate chunks are
+  acknowledged with status 0; final chunk is dispatched.
+- Single-packet frames use header `00 01 00 00` (id=1,index=0); multi-chunk project/sample frames use
+  `(totalChunks, chunkIndex)`.
+
+### Transfer body layouts [STATIC]
+
+- **Send header `b8=2..5` → `0x20267BBC` / `0x20266860`:** body after fragment header:
+  `+0..1` countA, `+2..3` countB, `+4..5` countC, `+6..9` 28-bit sampleCount (`b6<<21|b7<<14|b8<<7|b9`), then
+  `+10+4*i` 28-bit sample DataSize for each sample. Requires body length `>= 10 + sampleCount*4`; checks model properties
+  `0x2018C75C+0x1DC` ID 0x0C nonzero and `+0x2CC` ID 0 == 0 (else status errors 0x09/0x0B); allocates slots via
+  `0x2026E024`, checks sample provider count, updates model wrapper `+0x26C`.
+- **Project metadata `b8=6` → `0x20267840`/`0x2026590C`:** chunk 0 body has a `0xA2`-byte metadata header then three encoded
+  blobs; later chunks continue blobs from body offset 0. Header: `+0x00..0x12` 19-byte packed UUID; `+0x13..0x16` 28-bit order;
+  `+0x17..0x7A` 100 bytes (two 50-byte 7-bit strings name/tag); `+0x7B` flags; `+0x7C..0x91` 11×14-bit part refs;
+  `+0x92..0xA1` 8×14-bit element refs; `+0xA2..` three concatenated encoded blobs (kinds 1, 9, 8). Blob encoded length =
+  `(rawLen/7)*8 + (rawLen%7 ? rawLen%7 + 1 : 0)`. Parser checks remaining payload equals sum of encoded blob lengths, resolves
+  14-bit refs through `0x202658BC`, calls `0x2019D9FC`, status via `0x20264BD4`.
+- **Sound metadata `b8=7` → `0x20264C68`:** body `+0x00..0x12` UUID, `+0x13..0x16` 28-bit order, `+0x17..0x7A` 100-byte
+  name/tag, `+0x7B/+0x7C` flags, `+0x7D..` encoded `sound.bin` (`0x700` raw → `0x800` encoded). Frame total `0x88E`, len14 `0x885`.
+- **Element metadata `b8=8` → `0x20264E50`:** same header through `+0x7A`, `+0x7B..+0x7D` three flag bytes (type=2),
+  `+0x7E..` encoded `element.bin` (`0x200` raw → `0x24A` encoded). Frame total `0x2D9`, len14 `0x2D0`.
+- **Waveform metadata `b8=9` → `0x2026504C`:** same header through `+0x7A`, `+0x7B..+0x7D` flags, `+0x7E..` encoded
+  `waveform.bin` (`0x84` raw → `0x97` encoded). Frame total/len14 per app body formula `0x86 + packedLen` / firmware consumes
+  remaining body from `+0x7E`.
+
+### Status ack and content-attribute opcodes [STATIC]
+
+Device status/ack builder `0x20264BD4` → `0x201C93E0(b8=1,b9=0x21,b10=0,payload,8,...)`:
+
+```
+F0 43 0<dev> 7F 1C 00 0C 0C 01 21 00 <8-byte payload> <chk> F7
+```
+
+- Ack payload: `[0]` status mapped through table `0x20581B88` (0/1→0 success/more; 4..12→2..7; 16→0x0C; other→0x7F);
+  `[1..3]` echo original header `b8,b9,b10`; `[4..5]` 14-bit current segment/chunk index; `[6..7]` parameter (often 0).
+- App plugin `0x18000A040` filters this prefix, rejects `payload[0]!=0`, checks `payload[1..3]` against expected progress, and
+  switches on echoed `b8` to advance project/sound/element/waveform/sample chunks.
+- Same selector `(01,21,00)` is bidirectional: app `SendInfoAckMessage` payload `[result(0), address[0..2], packetIndex14, 0,0]`
+  is handled by firmware `0x20264A58` (checks payload[0]==0, compares address with `state+0xC8..CA`, passes 14-bit index to
+  `0x20264644`).
+
+**Content attributes `b8=0x10` → `0x201CA7E8`:** `b9` selects kind: `0` project, `1` sound, `2` element, `3` waveform, `4`
+type6 (unmapped). `b10` selects operation:
+
+| b10 | Handler | Payload / effect |
+| ---: | --- | --- |
+| 0 | `0x2019DA54` | length `0x66`; 14-bit content number + 100-byte packed name → catalog entry `+0x1C`; sound/element also `0x2026F6AC` |
+| 1 | `0x2019DAE4` | sequence of 6-byte records `{content# hi7/lo7, 4-byte 28-bit value}`; sets entry `+4` 28-bit field |
+| 2 | `0x2019DBD4` | length `0x15`; 14-bit content number + 19-byte packed UUID → entry `+9..+0x1B` |
+| 3 | `0x2019DC4C` | 3-byte records `{content# hi7/lo7, bool}`; favorite flags (sound entry `+0x80`, element `+0x82`) and project refs |
+| 4 | `0x2019DF00` → `0x2026FE10` | length `0x66`; updates live/model name buffers (project copies `0x58`, sound `0x64`, element `0x58`); project branch checks current project property `0x1B` |
+
+**Special type-0 selectors:** `01 40 00`→`0x201A320C` project remove cascade; `01 41 00`→`0x201A2A10` sound remove;
+`01 42 00`→`0x201A2DE8` element remove; `01 43 00`→`0x2019EC6C` waveform remove; `01 21 00`→`0x20264A58` content-info ack;
+`01 22 00`→`0x20262420` content-info/attribute request subtype (exact app method unmapped). App `ContentsSender` static selectors:
+`+0x08` info ack `(01,21,00)`; `+0x10/+0x18` favorite `(10,01,03)/(10,02,03)`; `+0x20/+0x28/+0x30` removes `(01,40/41/42,00)`;
+`+0x38/+0x40/+0x48` UUIDs `(10,00/01/02,02)`; rename/name operations use `b8=10` kinds with `b10=0` vs `b10=4` pairing partially
+inferred. Content-info device→app responses use `b8` values `0x0B,0x0C,0x0D,0x0E,0x15`; app replies `SendInfoAckMessage` with
+original `b8..b10`.
 
 ## 6. Device-side CMS receive and storage architecture [STATIC]
 

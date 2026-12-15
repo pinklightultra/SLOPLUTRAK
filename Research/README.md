@@ -32,6 +32,9 @@ This repository is a working research reference, not a claim that every observat
   earlier demangler-misidentified UI sections).
 - High/low voice structures, zone/descriptor parsing, sample-cache/voice-pool/stealing paths, pitch calculation, and the
   corrected driver/commit boundary are documented in `14-voice-sample-engine.md`.
+- MIDI router/address-filter/listener dispatch, clock/transport architecture, fragment/body layouts, status acks, and
+  content-attribute opcodes are documented in `05-midi-sysex.md` §11c, `07-tempo-and-tap-tempo.md` §11e, and
+  `11-content-catalog-and-app.md` §5.
 
 ## Where to start
 
