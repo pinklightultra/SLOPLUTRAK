@@ -678,11 +678,12 @@ Static session-5 findings added to the earlier layout work:
   * One factory decode is **disputed**: the Sax 1 zone for note 69 decodes to a loop of just 80 samples, which does not match what
     is heard. Factory loop *ends* are therefore not established from audible checks.
 * **Factory PCM is not in the local artifacts [STATIC]:** no dense PCM region exists in the Program image (sections 6/7 are sparse
-  `8Z33 FactorySet` metadata/parameter images with longest non-`FF` runs ~`0xF15` bytes; sections 3–5 are a 64 KB `DSPX09` blob);
-  the app/plugin resources contain only user/demo waveform assets. The runtime path transforms `+0x34` into a page-oriented key
-  `+0x34 + ((+0x30 − aligned(+0x28)) >> 11)` and passes it through cache `0x2028F938` → `0x2027EA58` → `0x202957A4` → storage/block
-  device service `0x2029D288`; terminal low-level target thunks and runtime-populated RAM structures are not resolvable from the
-  image. The 512-byte auxiliary tables are pitch lookup data, not PCM. User waves are raw 16-bit PCM.
+  `8Z33 FactorySet` metadata/parameter images with longest non-`FF` runs ~`0xF15` bytes; sections 3–5 are DSPX09 firmware/parameter
+  sections, see `12-dsp-swp70.md`); the app/plugin resources contain only user/demo waveform assets. The runtime path transforms
+  `+0x34` into a page-oriented key `+0x34 + ((+0x30 − aligned(+0x28)) >> 11)` and passes it through cache `0x2028F938` →
+  `0x2027EA58` → `0x202957A4` → storage/block device service `0x2028F938`/`0x2029D288`; terminal low-level target thunks and
+  runtime-populated RAM structures are not resolvable from the image. The 512-byte auxiliary tables are pitch lookup data, not PCM.
+  User waves are raw 16-bit PCM. SWP70/DSPX09 resource/loader/register interface: `12-dsp-swp70.md`.
 * **Updater `Wave` section:** the updater container format supports a separate 128-byte-header `"Wave"` section (name at `+0x00`,
   payload length at `+0x7C`, type-4 Wave handler `0x10002164`, init `0x100022C4`; native updater plugin masks `Boot=1`, `Program=2`,
   `Wave=4` and managed update passes mask `6` = Program|Wave). The local stock `.PGM` contains only `Installer` and `Program`, so no
