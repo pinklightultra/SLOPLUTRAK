@@ -18,7 +18,9 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
   absent from the Program image.
 - **Content corpus format (`11-content-catalog-and-app.md`):** package/type counts, `sound.bin` vs `element.bin` layouts,
   all corpus waveforms stereo/44.1 kHz/one-shot, and the catalog `+0x30=26463`/`+0x3C=26464` metadata anomaly.
-- **Tempo/MIDI:** see `07-tempo-and-tap-tempo.md` (session-5 trace appended there once complete).
+- **Tempo/MIDI:** session-5 static trace finds the live tempo property (`Model_PerformanceParameter+0xD8`, property ID 1)
+  and its clock consumer that computes `60,000,000 / BPM` at `0x2013E8D8`; see `07-tempo-and-tap-tempo.md` §11e. Inbound
+  external SysEx routing (U4) remains open.
 
 ### Highest-priority open questions
 
@@ -35,8 +37,9 @@ Use this section first. Detailed session 1–4 notes remain below for provenance
    `+0x22/+0x23`, and the alternate `+0x0E == 4` branch fields.
 6. **Multiple waveforms per Sound:** test the proposed `waveform0/1`, sample counter, and eight-element-block layout on
    hardware; confirm whether sample file naming is as inferred.
-7. **Tempo / tap-tempo follow-ups:** check `07-tempo-and-tap-tempo.md` for the live tempo property/clock findings and the
-   remaining inbound-SysEx consumer question (U4) / hardware confirmation of U3.
+7. **Tempo / tap-tempo follow-ups:** the live tempo property (`+0xD8`, property ID 1) and clock consumer are mapped statically
+   (`07-tempo-and-tap-tempo.md` §11e); still open are the inbound external SysEx route to that property (U4) and final hardware
+   confirmation of the property-level behavior (U3).
 8. **Limits and rates:** test non-44.1 kHz sample rates, max sample length, max waveforms/samples per package; static rate
    table lists `44100, 22050, 11025, 5513, 5512, 48000, 24000, 12000, 6000, 32000, 16000, 8000, 4000`.
 9. **App packaging/import rules:** statically inspect the Windows app's non-secret packing/import logic for content-number

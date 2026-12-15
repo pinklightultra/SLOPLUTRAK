@@ -381,3 +381,29 @@ Related helpers: `0x200b21f8(mgr, n≤10)` = "track button *n* held" (table at `
 - Naming a script `dis.py` shadows Python's stdlib `dis` and breaks `capstone`.
 - Several `0x29` / `0x78` immediates looked like Tempo but were **property IDs in a different namespace** (11d-10). Confirm a candidate by following *both* the index and the value path before believing it.
 - Emulating a function with `bl` calls skipped is fine for straight-line table fills, but the run diverges afterwards; verify tail rows independently if they matter.
+
+## 11e. Session 5 — live tempo property and clock consumer [STATIC]
+
+This pass followed the **value path** rather than the parameter-index path and found the timing consumer of the
+`Model_PerformanceParameter` tempo property.
+
+- `FUN_2018C478` returns the `Model_PerformanceParameter` object. Its property wrapper at **`P+0xD8`** has vtable
+  `0x1034C2E8` and the property name string `"param16"`. It is a generic 16-bit parameter object:
+  - property ID selector is the u16 at wrapper **`+0x26`** (`P+0xFE` on the outer model object);
+  - vtable slots **`+0xA4` = set** and **`+0xA8` = get**;
+  - the setter wrapper is `0x2023A1A8` (generic annotated-property set path).
+- **Tempo's property ID is `1`**, not parameter-table row `0x29`. At `0x201D903C` the code stores ID `1` at
+  `wrapper+0x26` and calls the property setter; the BPM handler (`mgr[0x23]`) registers its observer `+0x38` on this same
+  `Model_PerformanceParameter+0xD8` property (`+0x3C` is its observer on `FUN_2018C75C+0x78`, property `0x1D`).
+- **Clock/timing consumer:** `0x2013E8D8` computes **`60,000,000 / BPM`** (constant `0x03938700` divided via `0x203998F0`)
+  and stores the resulting period. It is called from `0x2013EAB4` and `0x2013EBB0`; nearby timing/state-machine code
+  (`0x2013E978`, `0x2013EABC`, `0x2013ED00`) advances timing state and handles MIDI clock-style ticks (e.g. `0xF8`). The
+  caller at `0x2013EA84..` fetches **`Model_PerformanceParameter` property 1 through the `+0xA8` getter** and passes the
+  value into `0x2013E8D8`.
+- **Interpretation [STATIC-INFERRED]:** property ID 1 on `Model_PerformanceParameter+0xD8` is the live tempo value consumed
+  by the internal clock/timing subsystem, and the BPM handler's `+0x40` working value mirrors/observes that property.
+  This supports the existing tap-tempo route through `bump` → `set_param(mgr, 0x29, …)`.
+
+**Still open:** the exact route by which an inbound external Tempo SysEx reaches property 1 (U4) and the final hardware
+confirmation of the property-level path (U3). The earlier parameter-table row `0x29` remains the outbound/manager
+addressing row; property ID `1` is the inner model property namespace.
