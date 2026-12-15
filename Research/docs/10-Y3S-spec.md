@@ -225,8 +225,8 @@ file-derived lengths and different `+0x38` handles (source of the corrected proj
 | Range | Contents | Tag |
 | --- | --- | --- |
 | `+0x00`–`+0x07` | `00 00 00 00 00 00 01 51` in every file seen | [UNKNOWN] |
-| `+0x08`–`+0x3F` | **Name**: seven 8-byte groups, each `00` followed by up to 7 ASCII characters, zero-padded | [FILES] up to ~46 chars seen |
-| `+0x40`–`+0x6C` | zeros in AWM packages | [PRESET/CORPUS] |
+| `+0x08`–`+0x6B` | **Name field**: 100-byte 7-bit encoded field (per app writer; up to 87 chars). Typical AWM names use up to seven 8-byte groups (`00` + up to 7 ASCII chars, ~46 chars seen), remaining bytes zero-padded | [APP]/[FILES] |
+| `+0x6C` | zero/padding in AWM packages | [PRESET/CORPUS] |
 | `+0x6D`–`+0x15B` | Common/part parameters (category bytes at `+0x6D`/`+0x6E`; Sound Common and effects start around `+0x6F`) | [STATIC-INFERRED]/[PRESET/CORPUS] see below |
 | `+0x15C`–`+0x5D3` | **Eight element blocks**, 143 bytes (`0x8F`) each, starting at `0x15C` (current AWM layout) | [STATIC] see below |
 | `+0x5D4` | varying tail byte (`0x07` in catalog sound packages, `0x00` in presets, sometimes `0xFF`) | [PRESET/CORPUS] |
