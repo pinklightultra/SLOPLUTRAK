@@ -681,7 +681,7 @@ Static session-5 findings added to the earlier layout work:
   `8Z33 FactorySet` metadata/parameter images with longest non-`FF` runs ~`0xF15` bytes; sections 3–5 are DSPX09 firmware/parameter
   sections, see `12-dsp-swp70.md`); the app/plugin resources contain only user/demo waveform assets. The runtime path transforms
   `+0x34` into a page-oriented key `+0x34 + ((+0x30 − aligned(+0x28)) >> 11)` and passes it through cache `0x2028F938` →
-  `0x2027EA58` → `0x202957A4` → storage/block device service `0x2028F938`/`0x2029D288`; terminal low-level target thunks and
+  `0x2027EA58` → `0x202957A4` → storage/block device service `0x2029D288`; terminal low-level target thunks and
   runtime-populated RAM structures are not resolvable from the image. The 512-byte auxiliary tables are pitch lookup data, not PCM.
   User waves are raw 16-bit PCM. SWP70/DSPX09 resource/loader/register interface: `12-dsp-swp70.md`.
 * **Updater `Wave` section:** the updater container format supports a separate 128-byte-header `"Wave"` section (name at `+0x00`,
