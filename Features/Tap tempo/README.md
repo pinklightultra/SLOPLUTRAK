@@ -70,6 +70,22 @@ To flash the firmware, hold down the **Kick** knob and the **Bar length** button
 
 Before writing the output, the builder checks the PGM's declared length, decompresses the firmware and checks its `#8Z33` signature, and verifies the original instruction words at every patch site. It refuses to patch a different firmware layout. It then assembles the ARM hooks, recompresses and round-trip checks the program image, checks the first 0x400 compressed bytes against the stock installer prefix, and verifies the PGM checksum and length fields.
 
+## Development / offline tests
+
+The test suite does not need a stock PGM or a SEQTRAK. It builds a synthetic
+firmware image and exercises the full container → decompress → patch →
+recompress → validate path, plus LZSS round-trips and patch-safety checks.
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+(Windows venv created by `setup_venv.py`: `.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`
+then `.venv\Scripts\python.exe -m pytest -q`.)
+
+Tests also run in GitHub Actions on every push and pull request.
+
 ## Important
 
 - Keep the untouched stock PGM as your recovery copy.

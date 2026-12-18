@@ -21,6 +21,16 @@ STATE_OFF = OLD_SIZE            # state lives in the manager's new tail
 CAVE_START = DTOR_D1 + 4
 CAVE_END = 0x200ade48           # next function (D0)
 
+# Highest image byte the patcher needs to read or write. Used to reject
+# truncated/foreign images with a clear error instead of struct.error.
+REQUIRED_IMAGE_SIZE = max(
+    fo(a) for a in (UPDATE, PAGE, BUTTON, PAD, FACTORY_SIZE_INSN, CAVE_END)
+) + 4
+
+
+class PatchError(ValueError):
+    """Raised when the input image is not the supported OS 2.00.2 layout."""
+
 def patch_image(stock_image, progress=None):
     """Patch a decompressed firmware image, reporting each internal milestone.
 
@@ -33,6 +43,11 @@ def patch_image(stock_image, progress=None):
             progress(message)
 
     note("Checking original firmware instruction signatures")
+    if len(stock_image) < REQUIRED_IMAGE_SIZE:
+        raise PatchError(
+            f"firmware image too small: need at least {REQUIRED_IMAGE_SIZE:,} bytes, "
+            f"got {len(stock_image):,}"
+        )
     img = bytearray(stock_image)
 
     def rom_u32(a): return struct.unpack_from('<I', img, fo(a))[0]
@@ -46,7 +61,10 @@ def patch_image(stock_image, progress=None):
     }
     for a, w in orig.items():
         got = rom_u32(a)
-        assert got == w, f"unexpected original word at {a:#x}: {got:#010x} != {w:#010x}"
+        if got != w:
+            raise PatchError(
+                f"unexpected original word at {a:#x}: {got:#010x} != {w:#010x}"
+            )
     note("Original firmware signatures match the expected OS 2.00.2 build")
 
     # ---- cave routines, assembled sequentially ----
@@ -249,7 +267,8 @@ def patch_image(stock_image, progress=None):
     note("Assembling pad tap-detection and tempo-calculation hook")
     emit('pad',  lambda a: asm(pad_src(GET),  a))
     end_alias = cur
-    assert end_alias <= alias(CAVE_END), f"cave overflow: {end_alias:#x} > {alias(CAVE_END):#x}"
+    if end_alias > alias(CAVE_END):
+        raise PatchError(f"cave overflow: {end_alias:#x} > {alias(CAVE_END):#x}")
     note(f"Code-cave fit check passed ({end_alias-alias(CAVE_START)} of {CAVE_END-CAVE_START} bytes used)")
 
     # ---- write everything ----
